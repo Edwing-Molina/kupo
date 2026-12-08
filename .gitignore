@@ -1,0 +1,28 @@
+# Binarios compilados
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Tests y cobertura
+*.test
+*.out
+coverage.html
+
+# Variables de entorno y secretos
+.env
+.env.*
+!.env.example
+
+# Workspace Go local
+go.work
+go.work.sum
+
+# Editores / SO
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
