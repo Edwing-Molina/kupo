@@ -26,3 +26,7 @@ go.work.sum
 *.swp
 .DS_Store
 Thumbs.db
+
+# Frontend (web/)
+web/node_modules/
+web/dist/

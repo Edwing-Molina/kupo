@@ -1,0 +1,552 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Ban, BarChart3, Stamp, Ticket, Users } from 'lucide-react';
+import {
+  ApiError,
+  apiRequest,
+  type BusinessSummaryResponse,
+  type StaffMember,
+} from '../lib/api';
+import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/money';
+
+type Tab = 'summary' | 'loyalty' | 'coupons' | 'staff';
+
+export function AdminPage() {
+  const [tab, setTab] = useState<Tab>('summary');
+  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  // RF12: Summary
+  const [summary, setSummary] = useState<BusinessSummaryResponse | null>(null);
+  const [filterCode, setFilterCode] = useState('');
+  const [offset, setOffset] = useState(0);
+
+  // RF03: Staff
+  const [staffList, setStaffList] = useState<StaffMember[]>([]);
+  const [staffName, setStaffName] = useState('');
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffPassword, setStaffPassword] = useState('');
+
+  // RF05: Loyalty program
+  const [stampsGoal, setStampsGoal] = useState('8');
+  const [rewardType, setRewardType] = useState<'FREE_REWARD' | 'PERCENTAGE' | 'FIXED_AMOUNT'>('FREE_REWARD');
+  const [rewardTitle, setRewardTitle] = useState('Café americano gratis');
+  const [rewardValue, setRewardValue] = useState('20');
+  const [rewardCurrency, setRewardCurrency] = useState('MXN');
+  const [rewardValidDays, setRewardValidDays] = useState('30');
+  const [stampExpValue, setStampExpValue] = useState('');
+  const [stampExpUnit, setStampExpUnit] = useState<'DAYS' | 'WEEKS' | 'MONTHS' | 'YEARS'>('MONTHS');
+  const [maxPerDay, setMaxPerDay] = useState('1');
+
+  // RF07 & RF10: Coupons
+  const [cpnCode, setCpnCode] = useState('');
+  const [cpnPublic, setCpnPublic] = useState(true);
+  const [cpnType, setCpnType] = useState<'PERCENTAGE' | 'FIXED_AMOUNT' | 'FREE_REWARD'>('PERCENTAGE');
+  const [cpnValue, setCpnValue] = useState('20');
+  const [cpnCurrency, setCpnCurrency] = useState('MXN');
+  const [cpnTitle, setCpnTitle] = useState('');
+  const [cpnMinOrder, setCpnMinOrder] = useState('0');
+  const [cpnMaxCap, setCpnMaxCap] = useState('');
+  const [cpnMaxUses, setCpnMaxUses] = useState('50');
+  const [cpnStarts, setCpnStarts] = useState(() => new Date().toISOString().slice(0, 16));
+  const [cpnExpires, setCpnExpires] = useState(() => new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 16));
+  const [revokeCode, setRevokeCode] = useState('');
+
+  const loadSummary = useCallback(async (newOffset = offset, code = filterCode) => {
+    try {
+      const qs = new URLSearchParams({ limit: '20', offset: String(newOffset) });
+      if (code.trim()) qs.set('code', code.trim());
+      const data = await apiRequest<BusinessSummaryResponse>(`/api/v1/admin/summary?${qs.toString()}`);
+      setSummary(data);
+    } catch (err) {
+      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'Error cargando resumen.' });
+    }
+  }, [offset, filterCode]);
+
+  const loadStaff = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ items: StaffMember[] }>('/api/v1/admin/staff');
+      setStaffList(data.items);
+    } catch (err) {
+      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'Error cargando equipo.' });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'summary') void loadSummary();
+    if (tab === 'staff') void loadStaff();
+  }, [tab, loadSummary, loadStaff]);
+
+  const handleSaveLoyalty = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    let parsedRewardVal = Number.parseInt(rewardValue, 10) || 0;
+    if (rewardType === 'FIXED_AMOUNT') {
+      const cents = parseMoneyToCents(rewardValue);
+      if (cents === null || cents <= 0) {
+        setFeedback({ kind: 'err', text: 'Monto fijo de recompensa inválido.' });
+        return;
+      }
+      parsedRewardVal = cents;
+    }
+
+    try {
+      await apiRequest('/api/v1/admin/loyalty-program', {
+        method: 'PUT',
+        body: {
+          stamps_goal: Number.parseInt(stampsGoal, 10),
+          reward_type: rewardType,
+          reward_value: parsedRewardVal,
+          reward_currency: rewardCurrency.toUpperCase(),
+          reward_title: rewardTitle,
+          reward_valid_days: Number.parseInt(rewardValidDays, 10),
+          stamp_exp_value: stampExpValue.trim() ? Number.parseInt(stampExpValue, 10) : null,
+          stamp_exp_unit: stampExpValue.trim() ? stampExpUnit : '',
+          max_stamps_per_day: maxPerDay.trim() ? Number.parseInt(maxPerDay, 10) : null,
+        },
+      });
+      setFeedback({ kind: 'ok', text: 'Programa de sellos guardado correctamente.' });
+    } catch (err) {
+      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'No se pudo guardar el programa.' });
+    }
+  };
+
+  const handleCreateCoupon = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+
+    let discountVal = Number.parseInt(cpnValue, 10) || 0;
+    if (cpnType === 'FIXED_AMOUNT') {
+      const cents = parseMoneyToCents(cpnValue);
+      if (cents === null || cents <= 0) {
+        setFeedback({ kind: 'err', text: 'Monto fijo inválido.' });
+        return;
+      }
+      discountVal = cents;
+    }
+
+    const minCents = cpnMinOrder.trim() ? parseMoneyToCents(cpnMinOrder) : 0;
+    if (minCents === null) {
+      setFeedback({ kind: 'err', text: 'Monto mínimo inválido.' });
+      return;
+    }
+
+    let maxCapCents: number | null = null;
+    if (cpnMaxCap.trim()) {
+      const parsed = parseMoneyToCents(cpnMaxCap);
+      if (parsed === null || parsed <= 0) {
+        setFeedback({ kind: 'err', text: 'Tope máximo inválido.' });
+        return;
+      }
+      maxCapCents = parsed;
+    }
+
+    try {
+      await apiRequest('/api/v1/admin/coupons', {
+        method: 'POST',
+        body: {
+          code: cpnCode,
+          is_public: cpnPublic,
+          discount_type: cpnType,
+          discount_value: discountVal,
+          currency: cpnCurrency.toUpperCase(),
+          reward_title: cpnTitle,
+          min_order_amount: minCents,
+          max_discount_amount: maxCapCents,
+          max_uses: Number.parseInt(cpnMaxUses, 10),
+          starts_at: new Date(cpnStarts).toISOString(),
+          expires_at: new Date(cpnExpires).toISOString(),
+        },
+      });
+      setFeedback({ kind: 'ok', text: `Cupón ${cpnCode.toUpperCase()} creado.` });
+      setCpnCode('');
+    } catch (err) {
+      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'No se pudo crear el cupón.' });
+    }
+  };
+
+  const handleRevokeCoupon = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/v1/admin/coupons/${encodeURIComponent(revokeCode.trim().toUpperCase())}/revoke`, {
+        method: 'POST',
+      });
+      setFeedback({ kind: 'ok', text: `Cupón ${revokeCode.toUpperCase()} revocado.` });
+      setRevokeCode('');
+    } catch (err) {
+      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'No se pudo revocar el cupón.' });
+    }
+  };
+
+  const handleCreateStaff = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    try {
+      await apiRequest('/api/v1/admin/staff', {
+        method: 'POST',
+        body: { name: staffName, email: staffEmail, password: staffPassword },
+      });
+      setFeedback({ kind: 'ok', text: 'Cuenta de Recepción creada.' });
+      setStaffName('');
+      setStaffEmail('');
+      setStaffPassword('');
+      void loadStaff();
+    } catch (err) {
+      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'Error creando cuenta.' });
+    }
+  };
+
+  const handleToggleStaff = async (member: StaffMember) => {
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/v1/admin/staff/${member.id}/status`, {
+        method: 'PATCH',
+        body: { active: member.status !== 'ACTIVE' },
+      });
+      setFeedback({ kind: 'ok', text: `Estado de ${member.name} actualizado.` });
+      void loadStaff();
+    } catch (err) {
+      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'No se pudo actualizar estado.' });
+    }
+  };
+
+  return (
+    <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">Panel de Administrador</h1>
+        <p className="text-sm text-slate-500">Gestiona tu programa de sellos, cupones, equipo de recepción y métricas</p>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {[
+          { id: 'summary', label: 'Resumen e Historial', icon: BarChart3 },
+          { id: 'loyalty', label: 'Programa de Sellos', icon: Stamp },
+          { id: 'coupons', label: 'Cupones', icon: Ticket },
+          { id: 'staff', label: 'Equipo Recepción', icon: Users },
+        ].map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              setTab(id as Tab);
+              setFeedback(null);
+            }}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+              tab === id ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {feedback && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-sm ${
+            feedback.kind === 'ok'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-red-200 bg-red-50 text-red-700'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {/* TAB: RESUMEN (RF12) */}
+      {tab === 'summary' && summary && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            {[
+              { label: 'Sellos otorgados', value: summary.metrics.total_stamps_granted },
+              { label: 'Cupones creados', value: summary.metrics.total_coupons },
+              { label: 'Cupones activos', value: summary.metrics.active_coupons },
+              { label: 'Total redenciones', value: summary.metrics.total_redemptions },
+            ].map((m) => (
+              <div key={m.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                <p className="text-xs font-medium text-slate-500">{m.label}</p>
+                <p className="mt-2 text-3xl font-bold text-slate-900">{m.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-bold text-slate-900">Historial de redenciones</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setOffset(0);
+                  void loadSummary(0, filterCode);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  value={filterCode}
+                  onChange={(e) => setFilterCode(e.target.value.toUpperCase())}
+                  placeholder="Filtrar por código"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-mono uppercase"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white cursor-pointer"
+                >
+                  Filtrar
+                </button>
+              </form>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4">Código</th>
+                    <th className="py-2 pr-4">Cliente</th>
+                    <th className="py-2 pr-4">Recepción</th>
+                    <th className="py-2 pr-4">Descuento</th>
+                    <th className="py-2">Fecha</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {summary.items.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-slate-500">
+                        Sin redenciones registradas aún.
+                      </td>
+                    </tr>
+                  ) : (
+                    summary.items.map((item) => (
+                      <tr key={item.ID}>
+                        <td className="py-2.5 pr-4 font-mono font-semibold text-indigo-700">{item.CouponCode}</td>
+                        <td className="py-2.5 pr-4">{item.CustomerName} ({item.CustomerPhone})</td>
+                        <td className="py-2.5 pr-4">{item.StaffName}</td>
+                        <td className="py-2.5 pr-4 font-medium text-emerald-700">
+                          {item.DiscountAmount > 0 ? formatCents(item.DiscountAmount, item.Currency) : 'Recompensa'}
+                        </td>
+                        <td className="py-2.5 text-slate-500">{formatDateTimeLocal(item.RedeemedAt)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span>Total: {summary.pagination.total}</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={offset === 0}
+                  onClick={() => {
+                    const next = Math.max(0, offset - 20);
+                    setOffset(next);
+                    void loadSummary(next, filterCode);
+                  }}
+                  className="rounded-lg border border-slate-200 px-3 py-1 disabled:opacity-40 cursor-pointer"
+                >
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={offset + 20 >= summary.pagination.total}
+                  onClick={() => {
+                    const next = offset + 20;
+                    setOffset(next);
+                    void loadSummary(next, filterCode);
+                  }}
+                  className="rounded-lg border border-slate-200 px-3 py-1 disabled:opacity-40 cursor-pointer"
+                >
+                  Siguiente
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB: PROGRAMA DE SELLOS (RF05) */}
+      {tab === 'loyalty' && (
+        <form onSubmit={handleSaveLoyalty} className="max-w-2xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <h2 className="text-lg font-bold text-slate-900">Configurar Programa de Sellos</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Meta de sellos</label>
+              <input type="number" min={1} required value={stampsGoal} onChange={(e) => setStampsGoal(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Vigencia del cupón premio (días)</label>
+              <input type="number" min={1} required value={rewardValidDays} onChange={(e) => setRewardValidDays(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Tipo de recompensa</label>
+              <select value={rewardType} onChange={(e) => setRewardType(e.target.value as typeof rewardType)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">
+                <option value="FREE_REWARD">Producto / Servicio gratis</option>
+                <option value="PERCENTAGE">Porcentaje (%)</option>
+                <option value="FIXED_AMOUNT">Monto fijo</option>
+              </select>
+            </div>
+            {rewardType === 'FREE_REWARD' ? (
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Descripción del premio</label>
+                <input required value={rewardTitle} onChange={(e) => setRewardTitle(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+            ) : (
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">
+                  {rewardType === 'PERCENTAGE' ? 'Porcentaje (1-100)' : 'Monto fijo (ej. 50.00)'}
+                </label>
+                <input required value={rewardValue} onChange={(e) => setRewardValue(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+            )}
+            {rewardType === 'FIXED_AMOUNT' && (
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Moneda (ISO 4217)</label>
+                <input required maxLength={3} value={rewardCurrency} onChange={(e) => setRewardCurrency(e.target.value.toUpperCase())} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm uppercase" />
+              </div>
+            )}
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Máximo sellos por día (opcional)</label>
+              <input type="number" min={1} value={maxPerDay} onChange={(e) => setMaxPerDay(e.target.value)} placeholder="Sin límite" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Vigencia de sellos (vacío = sin caducidad)</label>
+              <div className="flex gap-2">
+                <input type="number" min={1} value={stampExpValue} onChange={(e) => setStampExpValue(e.target.value)} placeholder="Ej. 3" className="w-24 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <select value={stampExpUnit} onChange={(e) => setStampExpUnit(e.target.value as typeof stampExpUnit)} className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                  <option value="DAYS">Días</option>
+                  <option value="WEEKS">Semanas</option>
+                  <option value="MONTHS">Meses</option>
+                  <option value="YEARS">Años</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <button type="submit" className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+            Guardar configuración
+          </button>
+        </form>
+      )}
+
+      {/* TAB: CUPONES (RF07, RF10) */}
+      {tab === 'coupons' && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <form onSubmit={handleCreateCoupon} className="lg:col-span-2 space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <h2 className="text-lg font-bold text-slate-900">Crear Cupón de Campaña</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Código</label>
+                <input required value={cpnCode} onChange={(e) => setCpnCode(e.target.value.toUpperCase())} placeholder="VERANO20" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono uppercase" />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Tipo de beneficio</label>
+                <select value={cpnType} onChange={(e) => setCpnType(e.target.value as typeof cpnType)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">
+                  <option value="PERCENTAGE">Porcentaje (%)</option>
+                  <option value="FIXED_AMOUNT">Monto fijo</option>
+                  <option value="FREE_REWARD">Recompensa / Promoción</option>
+                </select>
+              </div>
+              {cpnType === 'FREE_REWARD' ? (
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-sm font-medium text-slate-700">Descripción de la promoción</label>
+                  <input required value={cpnTitle} onChange={(e) => setCpnTitle(e.target.value)} placeholder="2x1 en bebidas frías" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700">{cpnType === 'PERCENTAGE' ? 'Porcentaje (1-100)' : 'Monto fijo (ej. 50.00)'}</label>
+                    <input required value={cpnValue} onChange={(e) => setCpnValue(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700">Moneda</label>
+                    <input required maxLength={3} value={cpnCurrency} onChange={(e) => setCpnCurrency(e.target.value.toUpperCase())} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm uppercase" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700">Compra mínima (opcional)</label>
+                    <input value={cpnMinOrder} onChange={(e) => setCpnMinOrder(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700">Tope de descuento (opcional)</label>
+                    <input value={cpnMaxCap} onChange={(e) => setCpnMaxCap(e.target.value)} placeholder="Sin tope" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                  </div>
+                </>
+              )}
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Usos máximos globales</label>
+                <input type="number" min={1} required value={cpnMaxUses} onChange={(e) => setCpnMaxUses(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+              <div className="flex items-center gap-2 pt-6">
+                <input id="cpn-public" type="checkbox" checked={cpnPublic} onChange={(e) => setCpnPublic(e.target.checked)} className="h-4 w-4 rounded" />
+                <label htmlFor="cpn-public" className="text-sm text-slate-700">Visible para mis clientes en Kupo</label>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Inicio vigencia</label>
+                <input type="datetime-local" required value={cpnStarts} onChange={(e) => setCpnStarts(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Fin vigencia</label>
+                <input type="datetime-local" required value={cpnExpires} onChange={(e) => setCpnExpires(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <button type="submit" className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+              Crear cupón
+            </button>
+          </form>
+
+          <form onSubmit={handleRevokeCoupon} className="h-fit space-y-4 rounded-2xl border border-red-200 bg-white p-6 shadow-xs">
+            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+              <Ban className="h-5 w-5 text-red-600" />
+              Revocar Cupón
+            </h2>
+            <p className="text-xs text-slate-500">Desactiva un cupón de forma permanente conservando su historial de auditoría.</p>
+            <input required value={revokeCode} onChange={(e) => setRevokeCode(e.target.value.toUpperCase())} placeholder="Código a revocar" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono uppercase" />
+            <button type="submit" className="w-full rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-700 cursor-pointer">
+              Revocar cupón
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* TAB: EQUIPO DE RECEPCIÓN (RF03) */}
+      {tab === 'staff' && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <form onSubmit={handleCreateStaff} className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <h2 className="text-lg font-bold text-slate-900">Nueva cuenta de Recepción</h2>
+            <input required placeholder="Nombre" value={staffName} onChange={(e) => setStaffName(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+            <input type="email" required placeholder="Correo" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+            <input type="password" required minLength={8} maxLength={128} placeholder="Contraseña (mín. 8)" value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+            <button type="submit" className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+              Crear cuenta
+            </button>
+          </form>
+
+          <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <h2 className="mb-4 text-lg font-bold text-slate-900">Personal del negocio</h2>
+            <div className="divide-y divide-slate-100">
+              {staffList.map((m) => (
+                <div key={m.id} className="flex items-center justify-between py-3">
+                  <div>
+                    <p className="font-semibold text-slate-900">{m.name} <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs">{m.role}</span></p>
+                    <p className="text-xs text-slate-500">{m.email}</p>
+                  </div>
+                  {m.role === 'RECEPTION' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleStaff(m)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                        m.status === 'ACTIVE'
+                          ? 'bg-red-50 text-red-700 hover:bg-red-100'
+                          : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      }`}
+                    >
+                      {m.status === 'ACTIVE' ? 'Desactivar' : 'Reactivar'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
