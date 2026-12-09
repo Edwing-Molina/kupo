@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -56,15 +57,72 @@ func securityHeaders(cookieSecure bool) func(http.Handler) http.Handler {
 	}
 }
 
+// isAllowedOrigin valida si el Origin coincide con la allowlist o con http://localhost:* en desarrollo.
+func isAllowedOrigin(origin string, allowedOrigins []string, env string) bool {
+	if origin == "" {
+		return false
+	}
+	if slices.Contains(allowedOrigins, origin) {
+		return true
+	}
+	if strings.EqualFold(env, "production") {
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Scheme, "http") &&
+		strings.EqualFold(u.Hostname(), "localhost") &&
+		u.User == nil &&
+		u.Path == "" &&
+		u.RawQuery == "" &&
+		u.Fragment == ""
+}
+
+// corsMiddleware aplica CORS estricto basado en ALLOWED_ORIGINS (y http://localhost:* fuera de producción).
+func corsMiddleware(allowedOrigins []string, env string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Add("Vary", "Origin")
+
+			origin := strings.TrimSpace(r.Header.Get("Origin"))
+			if origin != "" {
+				allowed := isAllowedOrigin(origin, allowedOrigins, env)
+				if allowed {
+					w.Header().Set("Access-Control-Allow-Origin", origin)
+					w.Header().Set("Access-Control-Allow-Credentials", "true")
+					w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+					w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
+					w.Header().Set("Access-Control-Max-Age", "300")
+				}
+
+				if r.Method == http.MethodOptions {
+					w.Header().Add("Vary", "Access-Control-Request-Method")
+					w.Header().Add("Vary", "Access-Control-Request-Headers")
+					if !allowed {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // csrfMiddleware protege mutaciones contra CSRF en modo fail-closed cuando existen cookies de sesión (ADR 0003).
-func csrfMiddleware(allowedOrigins []string, logger *slog.Logger) func(http.Handler) http.Handler {
+func csrfMiddleware(allowedOrigins []string, env string, logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if isMutatingMethod(r.Method) {
 				origin := strings.TrimSpace(r.Header.Get("Origin"))
 				sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
 
-				if origin != "" && !slices.Contains(allowedOrigins, origin) {
+				if origin != "" && !isAllowedOrigin(origin, allowedOrigins, env) {
 					writeError(w, logger, domainauth.ErrForbidden)
 					return
 				}
@@ -72,8 +130,8 @@ func csrfMiddleware(allowedOrigins []string, logger *slog.Logger) func(http.Hand
 				switch sfs {
 				case "", "same-origin", "none":
 					// permitido si cumple la regla de origen/cookies abajo
-				case "same-site":
-					// En same-site (subdominios), exigir Origin explícitamente en allowlist.
+				case "same-site", "cross-site":
+					// En same-site o cross-site (ej. Cloudflare Pages -> Cloud Run), exigir Origin explícitamente en allowlist.
 					if origin == "" {
 						writeError(w, logger, domainauth.ErrForbidden)
 						return

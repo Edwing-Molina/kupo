@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -751,5 +752,161 @@ func TestRateLimiter(t *testing.T) {
 		if i == 2 && rec.Code != http.StatusTooManyRequests {
 			t.Fatalf("call 3 status = %d, want 429", rec.Code)
 		}
+	}
+}
+
+type stubPinger struct {
+	err error
+}
+
+func (s stubPinger) Ping(_ context.Context) error { return s.err }
+
+func TestHealthEndpoint(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		pinger     infrahttp.DBPinger
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "healthy db returns 200",
+			pinger:     stubPinger{},
+			wantStatus: http.StatusOK,
+			wantBody:   `{"status":"ok","db":"up"}`,
+		},
+		{
+			name:       "db failure returns 503",
+			pinger:     stubPinger{err: errors.New("connection refused")},
+			wantStatus: http.StatusServiceUnavailable,
+			wantBody:   `{"status":"unhealthy","db":"down"}`,
+		},
+		{
+			name:       "nil pinger returns 503",
+			pinger:     nil,
+			wantStatus: http.StatusServiceUnavailable,
+			wantBody:   `{"status":"unhealthy","db":"unconfigured"}`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			router := infrahttp.NewRouter(infrahttp.RouterDeps{
+				DBPinger: tc.pinger,
+			})
+			req := httptest.NewRequest(http.MethodGet, "/health", nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.wantStatus)
+			}
+			if rec.Body.String() != tc.wantBody {
+				t.Fatalf("body = %q, want %q", rec.Body.String(), tc.wantBody)
+			}
+		})
+	}
+}
+
+func TestCORSMiddleware(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		env             string
+		allowedOrigins  []string
+		method          string
+		origin          string
+		wantStatus      int
+		wantAllowOrigin string
+	}{
+		{
+			name:            "production allows configured Cloudflare Pages origin on preflight",
+			env:             "production",
+			allowedOrigins:  []string{"https://kupo.pages.dev"},
+			method:          http.MethodOptions,
+			origin:          "https://kupo.pages.dev",
+			wantStatus:      http.StatusNoContent,
+			wantAllowOrigin: "https://kupo.pages.dev",
+		},
+		{
+			name:            "production blocks localhost origin on preflight",
+			env:             "production",
+			allowedOrigins:  []string{"https://kupo.pages.dev"},
+			method:          http.MethodOptions,
+			origin:          "http://localhost:5173",
+			wantStatus:      http.StatusForbidden,
+			wantAllowOrigin: "",
+		},
+		{
+			name:            "development allows any localhost port on preflight",
+			env:             "development",
+			allowedOrigins:  []string{"https://kupo.pages.dev"},
+			method:          http.MethodOptions,
+			origin:          "http://localhost:3000",
+			wantStatus:      http.StatusNoContent,
+			wantAllowOrigin: "http://localhost:3000",
+		},
+		{
+			name:            "development blocks spoofed localhost subdomain",
+			env:             "development",
+			allowedOrigins:  []string{"https://kupo.pages.dev"},
+			method:          http.MethodOptions,
+			origin:          "http://localhost.evil.com",
+			wantStatus:      http.StatusForbidden,
+			wantAllowOrigin: "",
+		},
+		{
+			name:            "GET with allowed origin returns CORS headers",
+			env:             "production",
+			allowedOrigins:  []string{"https://kupo.pages.dev"},
+			method:          http.MethodGet,
+			origin:          "https://kupo.pages.dev",
+			wantStatus:      http.StatusOK,
+			wantAllowOrigin: "https://kupo.pages.dev",
+		},
+		{
+			name:            "GET with disallowed origin omits Allow-Origin header",
+			env:             "production",
+			allowedOrigins:  []string{"https://kupo.pages.dev"},
+			method:          http.MethodGet,
+			origin:          "https://evil.example",
+			wantStatus:      http.StatusOK,
+			wantAllowOrigin: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			router := infrahttp.NewRouter(infrahttp.RouterDeps{
+				Env:            tc.env,
+				AllowedOrigins: tc.allowedOrigins,
+				DBPinger:       stubPinger{},
+			})
+			req := httptest.NewRequest(tc.method, "/health", nil)
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.wantStatus)
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != tc.wantAllowOrigin {
+				t.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, tc.wantAllowOrigin)
+			}
+			if tc.wantAllowOrigin != "" {
+				if got := rec.Header().Get("Access-Control-Allow-Methods"); !strings.Contains(got, "PATCH") || !strings.Contains(got, "DELETE") {
+					t.Fatalf("unexpected Access-Control-Allow-Methods = %q", got)
+				}
+				if got := rec.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(got, "Authorization") || !strings.Contains(got, "Content-Type") {
+					t.Fatalf("unexpected Access-Control-Allow-Headers = %q", got)
+				}
+			}
+		})
 	}
 }

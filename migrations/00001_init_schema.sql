@@ -1,3 +1,4 @@
+-- +goose Up
 -- Kupo — Esquema relacional inicial multi-negocio (ADR 0002)
 
 CREATE TABLE IF NOT EXISTS businesses (
@@ -155,3 +156,14 @@ CREATE INDEX IF NOT EXISTS idx_redemptions_business_date
 
 CREATE INDEX IF NOT EXISTS idx_redemptions_customer_date
     ON redemptions (customer_id, redeemed_at DESC);
+
+-- +goose Down
+DROP TABLE IF EXISTS redemptions;
+DROP TABLE IF EXISTS stamps;
+DROP TABLE IF EXISTS coupons;
+DROP TABLE IF EXISTS loyalty_programs;
+DROP TABLE IF EXISTS refresh_tokens;
+DROP TABLE IF EXISTS business_customers;
+DROP TABLE IF EXISTS customers;
+DROP TABLE IF EXISTS staff_users;
+DROP TABLE IF EXISTS businesses;

@@ -16,6 +16,8 @@ var (
 
 // Config agrupa los parámetros de ejecución de la API de Kupo.
 type Config struct {
+	Env            string
+	Port           string
 	HTTPAddr       string
 	DatabaseURL    string
 	JWTSecret      string
@@ -37,6 +39,10 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 		return fallback
 	}
 
+	env := strings.ToLower(get("ENV", "development"))
+	port := get("PORT", "8080")
+	httpAddr := get("HTTP_ADDR", ":"+port)
+
 	dbURL := get("DATABASE_URL", "")
 	if dbURL == "" {
 		return Config{}, ErrMissingDatabaseURL
@@ -50,7 +56,11 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 	cookieSecure := strings.EqualFold(get("COOKIE_SECURE", "true"), "true")
 	enableSwagger := strings.EqualFold(get("ENABLE_SWAGGER", "false"), "true")
 
-	rawOrigins := get("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8080")
+	defaultOrigins := "http://localhost:5173,http://localhost:8080"
+	if env == "production" {
+		defaultOrigins = ""
+	}
+	rawOrigins := get("ALLOWED_ORIGINS", defaultOrigins)
 	parts := strings.Split(rawOrigins, ",")
 	origins := make([]string, 0, len(parts))
 	for _, p := range parts {
@@ -60,7 +70,9 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	return Config{
-		HTTPAddr:       get("HTTP_ADDR", ":8080"),
+		Env:            env,
+		Port:           port,
+		HTTPAddr:       httpAddr,
 		DatabaseURL:    dbURL,
 		JWTSecret:      jwtSecret,
 		CookieSecure:   cookieSecure,
