@@ -16,6 +16,7 @@ import (
 // Repository persiste, bloquea y consulta cupones por negocio.
 type Repository interface {
 	Create(ctx context.Context, c *domaincoupon.Coupon) error
+	ListByBusiness(ctx context.Context, businessID string) ([]*domaincoupon.Coupon, error)
 	GetByCodeOrID(ctx context.Context, businessID, couponID, code string) (*domaincoupon.Coupon, error)
 	GetForUpdate(ctx context.Context, businessID, couponID, code string) (*domaincoupon.Coupon, error)
 	IncrementUsedCount(ctx context.Context, couponID string) error
@@ -109,6 +110,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*domaincoupon.Cou
 		return nil, fmt.Errorf("persist coupon: %w", err)
 	}
 	return c, nil
+}
+
+// List devuelve los cupones pertenecientes al negocio autenticado (RF07, RF10).
+func (s *Service) List(ctx context.Context, businessID string) ([]*domaincoupon.Coupon, error) {
+	return s.coupons.ListByBusiness(ctx, businessID)
 }
 
 // ValidateInput define una previsualización sin consumo (RF08).

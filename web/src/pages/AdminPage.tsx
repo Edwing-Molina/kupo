@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Ban, BarChart3, Stamp, Ticket, Users } from 'lucide-react';
 import {
   apiRequest,
+  type AdminCouponItem,
   type BusinessSummaryResponse,
   type StaffMember,
 } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/money';
+import { CurrencySelect } from '../components/CurrencySelect';
 import { PasswordInput } from '../components/PasswordInput';
 
 type Tab = 'summary' | 'loyalty' | 'coupons' | 'staff';
@@ -49,7 +51,24 @@ export function AdminPage() {
   const [cpnMaxUses, setCpnMaxUses] = useState('50');
   const [cpnStarts, setCpnStarts] = useState(() => new Date().toISOString().slice(0, 16));
   const [cpnExpires, setCpnExpires] = useState(() => new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 16));
+  const [couponsList, setCouponsList] = useState<AdminCouponItem[]>([]);
   const [revokeCode, setRevokeCode] = useState('');
+
+  const loadCoupons = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ items: AdminCouponItem[] }>('/api/v1/admin/coupons');
+      setCouponsList(data.items);
+      const firstActive = data.items.find((c) => c.status === 'ACTIVE');
+      setRevokeCode((prev) => {
+        if (prev && data.items.some((c) => c.code === prev && c.status === 'ACTIVE')) {
+          return prev;
+        }
+        return firstActive ? firstActive.code : '';
+      });
+    } catch (err) {
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No pudimos cargar los cupones del negocio.') });
+    }
+  }, []);
 
   const loadSummary = useCallback(async (newOffset = offset, code = filterCode) => {
     try {
@@ -73,8 +92,9 @@ export function AdminPage() {
 
   useEffect(() => {
     if (tab === 'summary') void loadSummary();
+    if (tab === 'coupons') void loadCoupons();
     if (tab === 'staff') void loadStaff();
-  }, [tab, loadSummary, loadStaff]);
+  }, [tab, loadSummary, loadCoupons, loadStaff]);
 
   const handleSaveLoyalty = async (e: FormEvent) => {
     e.preventDefault();
@@ -159,6 +179,7 @@ export function AdminPage() {
       });
       setFeedback({ kind: 'ok', text: `Cupón ${cpnCode.toUpperCase()} creado.` });
       setCpnCode('');
+      void loadCoupons();
     } catch (err) {
       setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo crear el cupón.') });
     }
@@ -166,13 +187,14 @@ export function AdminPage() {
 
   const handleRevokeCoupon = async (e: FormEvent) => {
     e.preventDefault();
+    if (!revokeCode.trim()) return;
     setFeedback(null);
     try {
       await apiRequest(`/api/v1/admin/coupons/${encodeURIComponent(revokeCode.trim().toUpperCase())}/revoke`, {
         method: 'POST',
       });
       setFeedback({ kind: 'ok', text: `Cupón ${revokeCode.toUpperCase()} revocado.` });
-      setRevokeCode('');
+      void loadCoupons();
     } catch (err) {
       setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo revocar el cupón.') });
     }
@@ -400,10 +422,12 @@ export function AdminPage() {
               </div>
             )}
             {rewardType === 'FIXED_AMOUNT' && (
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">Moneda (ISO 4217)</label>
-                <input required maxLength={3} value={rewardCurrency} onChange={(e) => setRewardCurrency(e.target.value.toUpperCase())} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm uppercase" />
-              </div>
+              <CurrencySelect
+                id="loyalty-reward-currency"
+                label="Moneda"
+                value={rewardCurrency}
+                onChange={setRewardCurrency}
+              />
             )}
             <div>
               <label className="mb-1 block text-sm font-medium text-slate-700">Máximo sellos por día (opcional)</label>
@@ -455,12 +479,14 @@ export function AdminPage() {
                 <>
                   <div>
                     <label className="mb-1 block text-sm font-medium text-slate-700">{cpnType === 'PERCENTAGE' ? 'Porcentaje (1-100)' : 'Monto fijo (ej. 50.00)'}</label>
-                    <input required value={cpnValue} onChange={(e) => setCpnValue(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                    <input required value={cpnValue} onChange={(e) => setCpnValue(e.target.value)} className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700">Moneda</label>
-                    <input required maxLength={3} value={cpnCurrency} onChange={(e) => setCpnCurrency(e.target.value.toUpperCase())} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm uppercase" />
-                  </div>
+                  <CurrencySelect
+                    id="cpn-currency"
+                    label="Moneda"
+                    value={cpnCurrency}
+                    onChange={setCpnCurrency}
+                  />
                   <div>
                     <label className="mb-1 block text-sm font-medium text-slate-700">Compra mínima (opcional)</label>
                     <input value={cpnMinOrder} onChange={(e) => setCpnMinOrder(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
@@ -498,12 +524,97 @@ export function AdminPage() {
               <Ban className="h-5 w-5 text-red-600" />
               Revocar Cupón
             </h2>
-            <p className="text-xs text-slate-500">Desactiva un cupón de forma permanente conservando su historial de auditoría.</p>
-            <input required value={revokeCode} onChange={(e) => setRevokeCode(e.target.value.toUpperCase())} placeholder="Código a revocar" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono uppercase" />
-            <button type="submit" className="w-full rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-700 cursor-pointer">
-              Revocar cupón
+            <p className="text-xs text-slate-500">
+              Selecciona un cupón activo para desactivarlo de forma permanente conservando su historial de auditoría.
+            </p>
+            {couponsList.filter((c) => c.status === 'ACTIVE').length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3.5 py-3 text-xs text-slate-500">
+                No tienes cupones activos disponibles para revocar.
+              </p>
+            ) : (
+              <div>
+                <label htmlFor="adm-revoke-select" className="mb-1.5 block text-sm font-medium text-slate-700">
+                  Cupón activo
+                </label>
+                <select
+                  id="adm-revoke-select"
+                  required
+                  value={revokeCode}
+                  onChange={(e) => setRevokeCode(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono cursor-pointer"
+                >
+                  {couponsList
+                    .filter((c) => c.status === 'ACTIVE')
+                    .map((c) => (
+                      <option key={c.id} value={c.code}>
+                        {c.code} ({c.used_count}/{c.max_uses} usos)
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={!revokeCode}
+              className="min-h-[44px] w-full rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-40 cursor-pointer"
+            >
+              Revocar cupón seleccionado
             </button>
           </form>
+
+          {/* Listado de cupones del negocio */}
+          <div className="lg:col-span-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+            <h2 className="text-lg font-bold text-slate-900">Cupones creados en tu negocio</h2>
+            {couponsList.length === 0 ? (
+              <p className="text-sm text-slate-500">Aún no has creado cupones.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-4">Código</th>
+                      <th className="py-2 pr-4">Beneficio</th>
+                      <th className="py-2 pr-4">Usos</th>
+                      <th className="py-2 pr-4">Vencimiento</th>
+                      <th className="py-2">Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {couponsList.map((c) => (
+                      <tr key={c.id}>
+                        <td className="py-2.5 pr-4 font-mono font-semibold text-indigo-700">
+                          {c.code}
+                          {c.is_personal && (
+                            <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 font-sans text-[11px] font-medium text-emerald-700">
+                              Lealtad
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 pr-4">
+                          {c.discount_type === 'PERCENTAGE' && `${c.discount_value}% OFF`}
+                          {c.discount_type === 'FIXED_AMOUNT' && `${formatCents(c.discount_value, c.currency)} OFF`}
+                          {c.discount_type === 'FREE_REWARD' && c.reward_title}
+                        </td>
+                        <td className="py-2.5 pr-4">{c.used_count} / {c.max_uses}</td>
+                        <td className="py-2.5 pr-4 text-slate-500">{formatDateTimeLocal(c.expires_at)}</td>
+                        <td className="py-2.5">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              c.status === 'ACTIVE'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {c.status === 'ACTIVE' ? 'Activo' : 'Revocado'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

@@ -61,6 +61,19 @@ func (s *memCouponStore) Create(_ context.Context, c *domaincoupon.Coupon) error
 	return nil
 }
 
+func (s *memCouponStore) ListByBusiness(_ context.Context, businessID string) ([]*domaincoupon.Coupon, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*domaincoupon.Coupon
+	for _, c := range s.coupons {
+		if c.BusinessID == businessID {
+			cp := *c
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
+}
+
 func (s *memCouponStore) findLocked(businessID, couponID, code string) (*domaincoupon.Coupon, error) {
 	for _, c := range s.coupons {
 		if c.BusinessID != businessID {

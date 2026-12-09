@@ -398,6 +398,17 @@ func (c cpnStore) Create(_ context.Context, cp *coupon.Coupon) error {
 	return nil
 }
 
+func (c cpnStore) ListByBusiness(_ context.Context, bizID string) ([]*coupon.Coupon, error) {
+	var out []*coupon.Coupon
+	for _, cp := range c.coupons {
+		if cp.BusinessID == bizID {
+			copyVal := *cp
+			out = append(out, &copyVal)
+		}
+	}
+	return out, nil
+}
+
 func (c cpnStore) GetByID(_ context.Context, bizID, id string) (*coupon.Coupon, error) {
 	return c.GetByCodeOrID(context.Background(), bizID, id, "")
 }
@@ -653,6 +664,10 @@ func TestFullHTTPEndToEndFlowsSecurityAndRBAC(t *testing.T) {
 	}, adminCookies, nil)
 	if cpnRec.Code != http.StatusCreated {
 		t.Fatalf("CreateCoupon status = %d body = %s", cpnRec.Code, cpnRec.Body.String())
+	}
+
+	if listCpnRec := doJSON(t, router, http.MethodGet, "/api/v1/admin/coupons", nil, adminCookies, nil); listCpnRec.Code != http.StatusOK || !strings.Contains(listCpnRec.Body.String(), "VERANO20") {
+		t.Fatalf("ListCoupons status = %d body = %s", listCpnRec.Code, listCpnRec.Body.String())
 	}
 
 	if valRec := doJSON(t, router, http.MethodPost, "/api/v1/reception/coupons/validate", map[string]any{
