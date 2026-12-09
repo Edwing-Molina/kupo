@@ -1,0 +1,230 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	appauth "cupones-app/internal/application/auth"
+	domainauth "cupones-app/internal/domain/auth"
+	"cupones-app/internal/domain/business"
+	"cupones-app/internal/domain/vo"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// BusinessRepo persiste y consulta negocios físicos (tenants).
+type BusinessRepo struct {
+	pool *pgxpool.Pool
+}
+
+// NewBusinessRepo crea el repositorio PostgreSQL de negocios.
+func NewBusinessRepo(pool *pgxpool.Pool) *BusinessRepo { return &BusinessRepo{pool: pool} }
+
+// Create inserta un nuevo negocio.
+func (r *BusinessRepo) Create(ctx context.Context, b *business.Business) error {
+	const q = `INSERT INTO businesses (id, name, currency, timezone, created_at) VALUES ($1, $2, $3, $4, $5)`
+	_, err := querier(ctx, r.pool).Exec(ctx, q, b.ID, b.Name, string(b.Currency), b.Timezone, b.CreatedAt.UTC())
+	return err
+}
+
+// GetByID obtiene un negocio por su UUID.
+func (r *BusinessRepo) GetByID(ctx context.Context, businessID string) (*business.Business, error) {
+	const q = `SELECT id, name, currency, timezone, created_at FROM businesses WHERE id = $1`
+	var b business.Business
+	var currency string
+	err := querier(ctx, r.pool).QueryRow(ctx, q, businessID).Scan(&b.ID, &b.Name, &currency, &b.Timezone, &b.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, business.ErrInvalidBusinessID
+	}
+	if err != nil {
+		return nil, err
+	}
+	b.Currency = vo.Currency(strings.TrimSpace(currency))
+	b.CreatedAt = b.CreatedAt.UTC()
+	return &b, nil
+}
+
+// StaffRepo persiste y consulta cuentas de Administrador y Recepción.
+type StaffRepo struct {
+	pool *pgxpool.Pool
+}
+
+// NewStaffRepo crea el repositorio PostgreSQL de personal.
+func NewStaffRepo(pool *pgxpool.Pool) *StaffRepo { return &StaffRepo{pool: pool} }
+
+// Create inserta una cuenta de personal validando unicidad de correo.
+func (r *StaffRepo) Create(ctx context.Context, u *domainauth.StaffUser) error {
+	const q = `
+		INSERT INTO staff_users (id, business_id, name, email, password_hash, role, status, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+	_, err := querier(ctx, r.pool).Exec(ctx, q,
+		u.ID, u.BusinessID, u.Name, u.Email, u.PasswordHash, string(u.Role), string(u.Status), u.CreatedAt.UTC(),
+	)
+	if isUniqueViolation(err, "") {
+		return appauth.ErrEmailAlreadyExists
+	}
+	return err
+}
+
+// GetByID consulta una cuenta de personal estrictamente aislada al businessID.
+func (r *StaffRepo) GetByID(ctx context.Context, businessID, staffID string) (*domainauth.StaffUser, error) {
+	const q = `
+		SELECT id, business_id, name, email, password_hash, role, status, created_at
+		FROM staff_users
+		WHERE business_id = $1 AND id = $2`
+	return scanStaff(querier(ctx, r.pool).QueryRow(ctx, q, businessID, staffID))
+}
+
+// GetByEmail consulta una cuenta de personal por correo normalizado para login (RF02).
+func (r *StaffRepo) GetByEmail(ctx context.Context, email string) (*domainauth.StaffUser, error) {
+	const q = `
+		SELECT id, business_id, name, email, password_hash, role, status, created_at
+		FROM staff_users
+		WHERE email = $1`
+	return scanStaff(querier(ctx, r.pool).QueryRow(ctx, q, strings.ToLower(strings.TrimSpace(email))))
+}
+
+// GetStatusByID consulta el estado actual de un staff por PK para RequireActiveStaff (ADR 0003).
+func (r *StaffRepo) GetStatusByID(ctx context.Context, staffID string) (domainauth.StaffStatus, error) {
+	const q = `SELECT status FROM staff_users WHERE id = $1`
+	var status string
+	err := querier(ctx, r.pool).QueryRow(ctx, q, staffID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", appauth.ErrStaffNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return domainauth.StaffStatus(status), nil
+}
+
+// ListByBusiness devuelve todo el personal perteneciente al negocio.
+func (r *StaffRepo) ListByBusiness(ctx context.Context, businessID string) ([]*domainauth.StaffUser, error) {
+	const q = `
+		SELECT id, business_id, name, email, password_hash, role, status, created_at
+		FROM staff_users
+		WHERE business_id = $1
+		ORDER BY created_at ASC`
+	rows, err := querier(ctx, r.pool).Query(ctx, q, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []*domainauth.StaffUser
+	for rows.Next() {
+		u, err := scanStaff(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// UpdateStatus actualiza el estado (ACTIVE/INACTIVE) de una cuenta de personal del negocio.
+func (r *StaffRepo) UpdateStatus(ctx context.Context, businessID, staffID string, status domainauth.StaffStatus) error {
+	const q = `UPDATE staff_users SET status = $3 WHERE business_id = $1 AND id = $2`
+	tag, err := querier(ctx, r.pool).Exec(ctx, q, businessID, staffID, string(status))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return appauth.ErrStaffNotFound
+	}
+	return nil
+}
+
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanStaff(row scanner) (*domainauth.StaffUser, error) {
+	var u domainauth.StaffUser
+	var role, status string
+	err := row.Scan(&u.ID, &u.BusinessID, &u.Name, &u.Email, &u.PasswordHash, &role, &status, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, appauth.ErrStaffNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	u.Role = domainauth.Role(role)
+	u.Status = domainauth.StaffStatus(status)
+	u.CreatedAt = u.CreatedAt.UTC()
+	return &u, nil
+}
+
+// RefreshToken representa un registro persistido de refresh token hasheado.
+type RefreshToken struct {
+	ID        string
+	UserID    string
+	UserType  string
+	TokenHash string
+	ExpiresAt time.Time
+	RevokedAt *time.Time
+	CreatedAt time.Time
+}
+
+// RefreshTokenRepo gestiona el ciclo de vida y revocación de refresh tokens.
+type RefreshTokenRepo struct {
+	pool *pgxpool.Pool
+}
+
+// NewRefreshTokenRepo construye el repositorio de refresh tokens.
+func NewRefreshTokenRepo(pool *pgxpool.Pool) *RefreshTokenRepo {
+	return &RefreshTokenRepo{pool: pool}
+}
+
+// Create almacena un refresh token hasheado (SHA-256).
+func (r *RefreshTokenRepo) Create(ctx context.Context, t RefreshToken) error {
+	const q = `
+		INSERT INTO refresh_tokens (id, user_id, user_type, token_hash, expires_at, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)`
+	_, err := querier(ctx, r.pool).Exec(ctx, q,
+		t.ID, t.UserID, t.UserType, t.TokenHash, t.ExpiresAt.UTC(), t.CreatedAt.UTC(),
+	)
+	return err
+}
+
+// GetByHash busca un refresh token por su hash SHA-256.
+func (r *RefreshTokenRepo) GetByHash(ctx context.Context, tokenHash string) (*RefreshToken, error) {
+	const q = `
+		SELECT id, user_id, user_type, token_hash, expires_at, revoked_at, created_at
+		FROM refresh_tokens
+		WHERE token_hash = $1`
+	var t RefreshToken
+	err := querier(ctx, r.pool).QueryRow(ctx, q, tokenHash).Scan(
+		&t.ID, &t.UserID, &t.UserType, &t.TokenHash, &t.ExpiresAt, &t.RevokedAt, &t.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domainauth.ErrUnauthorized
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get refresh token: %w", err)
+	}
+	t.ExpiresAt = t.ExpiresAt.UTC()
+	t.CreatedAt = t.CreatedAt.UTC()
+	return &t, nil
+}
+
+// RevokeByID marca como revocado un refresh token específico.
+func (r *RefreshTokenRepo) RevokeByID(ctx context.Context, id string, revokedAt time.Time) error {
+	const q = `UPDATE refresh_tokens SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL`
+	_, err := querier(ctx, r.pool).Exec(ctx, q, id, revokedAt.UTC())
+	return err
+}
+
+// RevokeAllForUser revoca todos los refresh tokens activos de un usuario (al desactivar o detectar reuso).
+func (r *RefreshTokenRepo) RevokeAllForUser(ctx context.Context, userID, userType string) error {
+	const q = `
+		UPDATE refresh_tokens
+		SET revoked_at = NOW()
+		WHERE user_id = $1 AND user_type = $2 AND revoked_at IS NULL`
+	_, err := querier(ctx, r.pool).Exec(ctx, q, userID, userType)
+	return err
+}
