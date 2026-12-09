@@ -1,0 +1,213 @@
+export type Role = 'ADMIN' | 'RECEPTION' | 'CUSTOMER';
+
+export interface AuthSession {
+  user_id: string;
+  role: Role;
+  business_id?: string;
+}
+
+export interface ApiErrorPayload {
+  error?: {
+    code?: string;
+    message?: string;
+  };
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+let refreshPromise: Promise<boolean> | null = null;
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = fetch('/api/v1/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  idempotencyKey?: string;
+  skipRefresh?: boolean;
+}
+
+export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const method = opts.method ?? 'GET';
+  const headers: Record<string, string> = {};
+  if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (opts.idempotencyKey) {
+    headers['Idempotency-Key'] = opts.idempotencyKey;
+  }
+
+  const doFetch = () =>
+    fetch(path, {
+      method,
+      credentials: 'include',
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+
+  let res = await doFetch();
+
+  if (res.status === 401 && !opts.skipRefresh && !path.startsWith('/api/v1/auth/')) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) {
+      res = await doFetch();
+    }
+  }
+
+  const text = await res.text();
+  const data = text ? (JSON.parse(text) as unknown) : null;
+
+  if (!res.ok) {
+    const errPayload = data as ApiErrorPayload | null;
+    throw new ApiError(
+      res.status,
+      errPayload?.error?.code ?? 'UNKNOWN_ERROR',
+      errPayload?.error?.message ?? `Error HTTP ${res.status}`,
+    );
+  }
+
+  return data as T;
+}
+
+// --- Tipos de dominio / respuestas API ---
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  status: 'ACTIVE' | 'INACTIVE';
+  created_at?: string;
+}
+
+export interface LookedUpCustomer {
+  id: string;
+  name: string;
+  phone: string;
+}
+
+export interface StampGrantResponse {
+  stamp_id: string;
+  active_stamps: number;
+  stamps_goal: number;
+  created_at: string;
+  expires_at?: string;
+  reward_coupon?: {
+    id: string;
+    code: string;
+    discount_type: string;
+    reward_title: string;
+    expires_at: string;
+  };
+}
+
+export interface CouponValidationResponse {
+  order_amount: number;
+  discount_amount: number;
+  final_amount: number;
+  currency: string;
+  reward_title: string;
+}
+
+export interface CouponRedemptionResponse {
+  redemption_id: string;
+  coupon_id: string;
+  customer_id: string;
+  order_amount: number;
+  discount_amount: number;
+  final_amount: number;
+  currency: string;
+  redeemed_at: string;
+}
+
+export interface StampCardView {
+  BusinessID: string;
+  BusinessName: string;
+  ActiveStamps: number;
+  StampsGoal: number;
+  RewardType: string;
+  RewardTitle: string;
+}
+
+export interface CustomerCouponView {
+  ID: string;
+  BusinessID: string;
+  BusinessName: string;
+  Code: string;
+  IsPersonal: boolean;
+  DiscountType: 'PERCENTAGE' | 'FIXED_AMOUNT' | 'FREE_REWARD';
+  DiscountValue: number;
+  Currency: string;
+  RewardTitle: string;
+  MinOrderAmount: number;
+  MaxDiscountAmount?: number | null;
+  ExpiresAt: string;
+}
+
+export interface CustomerRedemptionView {
+  ID: string;
+  BusinessName: string;
+  CouponCode: string;
+  OrderAmount: number;
+  DiscountAmount: number;
+  FinalAmount: number;
+  Currency: string;
+  RedeemedAt: string;
+}
+
+export interface CustomerPortalResponse {
+  CustomerID: string;
+  Name: string;
+  Phone: string;
+  QRToken: string;
+  StampCards: StampCardView[];
+  Coupons: CustomerCouponView[];
+  Redemptions: CustomerRedemptionView[];
+}
+
+export interface BusinessSummaryResponse {
+  metrics: {
+    total_stamps_granted: number;
+    total_coupons: number;
+    active_coupons: number;
+    total_redemptions: number;
+  };
+  items: Array<{
+    ID: string;
+    CouponCode: string;
+    CustomerName: string;
+    CustomerPhone: string;
+    StaffName: string;
+    OrderAmount: number;
+    DiscountAmount: number;
+    FinalAmount: number;
+    Currency: string;
+    RedeemedAt: string;
+  }>;
+  pagination: {
+    limit: number;
+    offset: number;
+    total: number;
+  };
+}
