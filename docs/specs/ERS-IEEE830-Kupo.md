@@ -4,7 +4,7 @@
 
 | Fecha | Revisión | Autor(es) | Verificado por |
 | :--- | :--- | :--- | :--- |
-| 08/12/2026 | v1.0 | Edwing Molina | Edwing Molina |
+| 08/12/2026 | v1.1 | Edwing Molina | Edwing Molina |
 
 ---
 
@@ -27,6 +27,7 @@ El producto de software a desarrollar se denomina **Kupo**.
 **Qué NO hará el sistema en esta versión (Fuera de alcance v1.0):**
 - Acumulación de puntos por monto de compra o niveles VIP (se contemplan para evoluciones futuras del sistema de lealtad).
 - Acumulación de múltiples cupones (stacking) en una misma redención.
+- Anulación o reverso de sellos o redenciones ya confirmadas por error en mostrador.
 - Integración directa con terminales punto de venta (POS) o pasarelas de pago.
 - Notificaciones masivas por SMS/WhatsApp o aplicaciones móviles nativas (iOS/Android).
 
@@ -179,7 +180,7 @@ flowchart LR
 | **Nombre del Requerimiento** | Registro de Negocio y Cuenta de Administrador |
 | **Prioridad** | Alta |
 | **Descripción** | El sistema deberá permitir que un dueño de negocio se registre por autoservicio creando simultáneamente un nuevo negocio (`business_id`) y su cuenta inicial con rol `Administrador`. |
-| **Entradas / Precondiciones** | Nombre del negocio, moneda por defecto (ISO 4217, ej. `MXN`), nombre del administrador, correo electrónico único y contraseña que cumpla la política de seguridad. |
+| **Entradas / Precondiciones** | Nombre del negocio, moneda por defecto (ISO 4217, ej. `MXN`), zona horaria IANA del negocio (ej. `America/Merida`), nombre del administrador, correo electrónico único y contraseña que cumpla la política de seguridad. |
 | **Resultados / Criterios de Aceptación** | Se persisten el negocio y la cuenta `Administrador` de forma atómica con contraseña hasheada. Si el correo ya existe o los datos son inválidos, el sistema rechaza la operación (`409` / `422`) sin crear registros parciales. |
 | **RNF Asociados** | `RNF01`, `RNF03`, `RNF04`, `RNF05` |
 
@@ -190,7 +191,7 @@ flowchart LR
 | **ID del Requerimiento** | `RF02` |
 | **Nombre del Requerimiento** | Autenticación y Cierre de Sesión |
 | **Prioridad** | Alta |
-| **Descripción** | El sistema deberá autenticar a los usuarios de los roles `Administrador`, `Recepción` y `Cliente` mediante sus credenciales, otorgando acceso únicamente a las funciones y datos permitidos para su rol y negocio. |
+| **Descripción** | El sistema deberá autenticar a los usuarios de los roles `Administrador`, `Recepción` y `Cliente` mediante sus credenciales (correo + contraseña o teléfono + contraseña en el caso de `Cliente`), otorgando acceso únicamente a las funciones y datos permitidos para su rol y negocio. |
 | **Entradas / Precondiciones** | Identificador (correo o teléfono según rol) y contraseña; la cuenta debe estar en estado `ACTIVE`. |
 | **Resultados / Criterios de Aceptación** | Credenciales válidas emiten sesión/token válido con rol y `business_id` (para Admin/Recepción). Cuentas desactivadas o credenciales inválidas retornan `401 Unauthorized` con mensaje genérico (sin revelar si el usuario existe). |
 | **RNF Asociados** | `RNF01`, `RNF03`, `RNF04`, `RNF05` |
@@ -214,9 +215,9 @@ flowchart LR
 | **ID del Requerimiento** | `RF04` |
 | **Nombre del Requerimiento** | Registro e Identificación de Clientes |
 | **Prioridad** | Alta |
-| **Descripción** | El sistema deberá permitir el registro de `Clientes` tanto por autoservicio web como desde mostrador por `Recepción`, asignando automáticamente un identificador QR único y permitiendo su búsqueda posterior mediante código QR o número de teléfono. |
-| **Entradas / Precondiciones** | Nombre del cliente, número de teléfono normalizado único (y correo/contraseña en autoservicio; en alta desde mostrador, teléfono y nombre mínimo con flujo de activación de contraseña opcional). |
-| **Resultados / Criterios de Aceptación** | Se crea el cliente con un token/código QR único e inmutable para identificación. Recepción puede localizar al cliente escaneando su QR o buscando por su teléfono exacto. Teléfonos duplicados retornan `409 Conflict`. |
+| **Descripción** | El sistema deberá permitir el registro de `Clientes` con cuenta global única en Kupo tanto por autoservicio web como desde mostrador por `Recepción`, asignando automáticamente un token QR personal opaco único (UUID/ULID no secuencial) y permitiendo su búsqueda posterior mediante código QR o número de teléfono. |
+| **Entradas / Precondiciones** | Nombre del cliente, identificador de acceso (número de teléfono normalizado único y/o correo electrónico único) y contraseña que cumpla la política de seguridad. Un mismo cliente podrá acumular tarjetas de sellos independientes en múltiples negocios usando su misma cuenta y QR. |
+| **Resultados / Criterios de Aceptación** | Se crea el cliente con un token QR opaco único e inmutable (nunca ID numérico incremental ni teléfono en texto plano). Recepción puede localizar al cliente escaneando su QR o buscando por su teléfono exacto. Teléfonos o correos duplicados retornan `409 Conflict`. |
 | **RNF Asociados** | `RNF01`, `RNF03`, `RNF05` |
 
 #### RF05 — Configuración del Programa de Lealtad por Sellos
@@ -226,9 +227,9 @@ flowchart LR
 | **ID del Requerimiento** | `RF05` |
 | **Nombre del Requerimiento** | Configuración del Programa de Lealtad por Sellos |
 | **Prioridad** | Alta |
-| **Descripción** | El sistema deberá permitir al `Administrador` configurar el programa de lealtad por sellos de su negocio, definiendo la meta de sellos requerida (`stamps_goal > 0`), la plantilla de cupón de recompensa que se otorgará al completarla y un límite opcional anti-fraude de sellos por día por cliente. |
-| **Entradas / Precondiciones** | Usuario `Administrador` autenticado; `stamps_goal` entero positivo (ej. `5`, `8`, `10`), definición del beneficio del cupón recompensa (porcentaje, monto fijo o recompensa personalizada), días de vigencia del cupón otorgado y opcionalmente `max_stamps_per_day` (`>= 1`). |
-| **Resultados / Criterios de Aceptación** | La configuración se guarda asociada al `business_id`. Valores inválidos (`stamps_goal <= 0`, porcentaje fuera de `1..100`, monto fijo `<= 0`) son rechazados con `422 Unprocessable Entity`. |
+| **Descripción** | El sistema deberá permitir al `Administrador` configurar el programa de lealtad por sellos de su negocio, definiendo la meta de sellos requerida (`stamps_goal > 0`), la plantilla de cupón de recompensa que se otorgará al completarla, una vigencia opcional para los sellos acumulados (en días, semanas, meses o años; o sin caducidad) y un límite opcional anti-fraude de sellos por día por cliente. |
+| **Entradas / Precondiciones** | Usuario `Administrador` autenticado; `stamps_goal` entero positivo (ej. `5`, `8`, `10`), definición del beneficio del cupón recompensa (porcentaje, monto fijo o recompensa personalizada), días de vigencia del cupón otorgado, vigencia opcional de sellos (`stamp_expiration_value > 0` + `stamp_expiration_unit` en `DAYS \| WEEKS \| MONTHS \| YEARS`, o nulo si no caducan) y opcionalmente `max_stamps_per_day` (`>= 1`). |
+| **Resultados / Criterios de Aceptación** | La configuración se guarda asociada al `business_id`. Valores inválidos (`stamps_goal <= 0`, porcentaje fuera de `1..100`, monto fijo `<= 0`, unidad de vigencia inválida) son rechazados con `422 Unprocessable Entity`. |
 | **RNF Asociados** | `RNF04`, `RNF07` |
 
 #### RF06 — Registro de Visita / Sello y Emisión Automática de Recompensa
@@ -238,9 +239,9 @@ flowchart LR
 | **ID del Requerimiento** | `RF06` |
 | **Nombre del Requerimiento** | Registro de Visita / Sello y Emisión Automática de Recompensa |
 | **Prioridad** | Alta |
-| **Descripción** | El sistema deberá permitir a `Recepción` registrar un sello/visita para un cliente identificado por QR o teléfono en su negocio, incrementando de forma atómica e idempotente su contador de sellos y generando automáticamente un cupón personal de lealtad cuando alcance la meta configurada (`stamps_goal`), reiniciando el progreso del ciclo actual. |
+| **Descripción** | El sistema deberá permitir a `Recepción` registrar un sello/visita para un cliente identificado por QR o teléfono en su negocio, incrementando de forma atómica e idempotente su contador de sellos (respetando `max_stamps_per_day` según la zona horaria IANA del negocio) y generando automáticamente un cupón personal de lealtad cuando alcance o supere la meta vigente (`stamps_goal`), conservando cualquier sello excedente para el siguiente ciclo. |
 | **Entradas / Precondiciones** | Usuario `Recepción` activo y autenticado, negocio con programa de sellos activo, cliente válido (`qr_code` o `phone`) e `Idempotency-Key` obligatoria. |
-| **Resultados / Criterios de Aceptación** | En una sola transacción en PostgreSQL: (1) si se reintenta la misma `Idempotency-Key`, devuelve el resultado previo sin sumar otro sello; (2) si se excede `max_stamps_per_day`, rechaza con `409`/`422`; (3) si el cliente alcanza `stamps_goal`, se emite un cupón personal `ACTIVE` vinculado al cliente y al negocio, y el contador del ciclo vuelve a `0`. |
+| **Resultados / Criterios de Aceptación** | En una sola transacción en PostgreSQL: (1) si se reintenta la misma `Idempotency-Key`, devuelve el resultado previo sin sumar otro sello; (2) si se excede `max_stamps_per_day` en el día local del negocio (calculado con su zona horaria IANA), rechaza con `409`/`422`; (3) el nuevo sello se registra con su `expires_at` en UTC según la vigencia configurada (o `NULL` si no caduca); (4) contando únicamente sellos no consumidos y vigentes (`expires_at IS NULL OR expires_at > now`), si `active_stamps >= stamps_goal`, se consumen primero los `stamps_goal` sellos más próximos a vencer (FIFO/FEFO), se emite un cupón personal `ACTIVE` vinculado al cliente y al negocio, y se conserva cualquier sello excedente vigente para el siguiente ciclo. |
 | **RNF Asociados** | `RNF01`, `RNF02`, `RNF04`, `RNF07` |
 
 #### RF07 — Creación de Cupones Configurables por el Administrador
@@ -251,8 +252,8 @@ flowchart LR
 | **Nombre del Requerimiento** | Creación de Cupones Configurables por el Administrador |
 | **Prioridad** | Alta |
 | **Descripción** | El sistema deberá permitir al `Administrador` crear cupones de campaña propios de su negocio eligiendo el tipo de beneficio (`PERCENTAGE`, `FIXED_AMOUNT` o `FREE_REWARD`), sus condiciones de uso, límites globales y ventana de vigencia en UTC. |
-| **Entradas / Precondiciones** | Usuario `Administrador` autenticado. Código normalizable (`[A-Z0-9_-]{3,32}`, único por negocio), `discount_type`: (a) `PERCENTAGE` con valor entero `1..100` y opcionales `min_order_amount` y `max_discount_amount`; (b) `FIXED_AMOUNT` con `amount > 0` (`int64`) y moneda ISO 4217; (c) `FREE_REWARD` con título/descripción no vacía. Además: `max_uses > 0`, `starts_at` y `expires_at` en UTC con `expires_at > starts_at`. |
-| **Resultados / Criterios de Aceptación** | El cupón se crea en estado `ACTIVE` con código en mayúsculas, `used_count = 0` y asociado al `business_id` (`201 Created`). Códigos duplicados dentro del mismo negocio retornan `409 Conflict`; violaciones de invariantes retornan `422 Unprocessable Entity`. |
+| **Entradas / Precondiciones** | Usuario `Administrador` autenticado. Código normalizable (`[A-Z0-9_-]{3,32}`, único por negocio), visibilidad (`is_public`: público para clientes del negocio o privado por código), `discount_type`: (a) `PERCENTAGE` con valor entero `1..100` y opcionales `min_order_amount` y `max_discount_amount`; (b) `FIXED_AMOUNT` con `amount > 0` (`int64`) y moneda ISO 4217; (c) `FREE_REWARD` con título/descripción no vacía. Además: `max_uses > 0`, `starts_at` y `expires_at` en UTC con `expires_at > starts_at`. |
+| **Resultados / Criterios de Aceptación** | El cupón se crea en estado `ACTIVE` con código en mayúsculas, `used_count = 0` y asociado al `business_id` (`201 Created`). Una vez creado, sus reglas son **inmutables** (no se edita; solo puede pasar a `REVOKED` mediante `RF10` para preservar la auditoría de redenciones). Códigos duplicados dentro del mismo negocio retornan `409 Conflict`; violaciones de invariantes retornan `422 Unprocessable Entity`. |
 | **RNF Asociados** | `RNF04`, `RNF07` |
 
 #### RF08 — Consulta y Previsualización de Cupón (Sin Consumir)
@@ -298,9 +299,9 @@ flowchart LR
 | **ID del Requerimiento** | `RF11` |
 | **Nombre del Requerimiento** | Consulta de QR Personal, Tarjeta de Sellos y Cupones del Cliente |
 | **Prioridad** | Alta |
-| **Descripción** | El sistema deberá permitir al `Cliente` autenticado visualizar su código QR personal, consultar su progreso de sellos en cada negocio donde haya registrado visitas y ver sus cupones personales disponibles e historial de redenciones. |
+| **Descripción** | El sistema deberá permitir al `Cliente` autenticado visualizar su código QR personal (token opaco), consultar su progreso de sellos en cada negocio donde haya registrado visitas, ver sus cupones personales disponibles, ver los cupones de campaña públicos (`is_public = true`) vigentes de los negocios donde esté dado de alta y consultar su historial de redenciones. |
 | **Entradas / Precondiciones** | Usuario `Cliente` autenticado. |
-| **Resultados / Criterios de Aceptación** | Retorna exclusivamente la información perteneciente al `customer_id` autenticado: QR personal, lista de tarjetas de sellos (`current_stamps` / `stamps_goal` por negocio) y cupones ordenados por estado/expiración. El Cliente no tiene acceso a acciones de redención directa ni a datos de otros clientes. |
+| **Resultados / Criterios de Aceptación** | Retorna exclusivamente la información perteneciente al `customer_id` autenticado: QR personal, lista de tarjetas de sellos (`current_stamps` / `stamps_goal` por negocio), cupones personales y cupones de campaña públicos activos de esos negocios, ordenados por estado/expiración. El Cliente no tiene acceso a acciones de redención directa ni a datos de otros clientes. |
 | **RNF Asociados** | `RNF01`, `RNF04`, `RNF09` |
 
 #### RF12 — Consulta de Historial y Resumen del Negocio
