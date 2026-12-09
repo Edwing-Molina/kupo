@@ -8,17 +8,29 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/argon2"
 )
 
-// Argon2Hasher implementa hashing de contraseñas con parámetros recomendados por OWASP (Argon2id).
+// Argon2Hasher implementa hashing de contraseñas con parámetros OWASP y semáforo anti-DoS de RAM/CPU.
 type Argon2Hasher struct {
 	Memory      uint32
 	Iterations  uint32
 	Parallelism uint8
 	SaltLength  uint32
 	KeyLength   uint32
+
+	semOnce sync.Once
+	sem     chan struct{}
+}
+
+func (h *Argon2Hasher) acquire() func() {
+	h.semOnce.Do(func() {
+		h.sem = make(chan struct{}, 4) // máximo 4 hashes concurrentes (~256 MiB pico)
+	})
+	h.sem <- struct{}{}
+	return func() { <-h.sem }
 }
 
 // NewArgon2Hasher retorna un Argon2Hasher con parámetros seguros (64 MiB, 3 iteraciones, paralelismo 2).
@@ -34,6 +46,9 @@ func NewArgon2Hasher() *Argon2Hasher {
 
 // Hash genera un hash Argon2id codificado en formato estándar PHC.
 func (h *Argon2Hasher) Hash(password string) (string, error) {
+	release := h.acquire()
+	defer release()
+
 	salt := make([]byte, h.SaltLength)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate argon2 salt: %w", err)
@@ -73,6 +88,9 @@ func (h *Argon2Hasher) Verify(password, encodedHash string) (bool, error) {
 	if err != nil {
 		return false, errors.New("invalid argon2 key")
 	}
+
+	release := h.acquire()
+	defer release()
 
 	computed := argon2.IDKey([]byte(password), salt, iterations, memory, parallelism, uint32(len(expectedKey)))
 	return subtle.ConstantTimeCompare(computed, expectedKey) == 1, nil

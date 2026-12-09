@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	domainauth "cupones-app/internal/domain/auth"
@@ -69,9 +70,10 @@ func (m *JWTManager) VerifyAccessToken(tokenString string, now time.Time) (domai
 			return m.secret, nil
 		},
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithExpirationRequired(),
 		jwt.WithTimeFunc(now.UTC),
 	)
-	if err != nil || !token.Valid {
+	if err != nil || !token.Valid || strings.TrimSpace(parsed.Subject) == "" {
 		return domainauth.Claims{}, domainauth.ErrUnauthorized
 	}
 

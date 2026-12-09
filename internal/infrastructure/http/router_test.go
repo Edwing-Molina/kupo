@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -27,6 +27,8 @@ import (
 	"cupones-app/internal/domain/vo"
 	infrahttp "cupones-app/internal/infrastructure/http"
 	"cupones-app/internal/infrastructure/security"
+
+	"github.com/google/uuid"
 )
 
 func TestHealthz(t *testing.T) {
@@ -80,7 +82,7 @@ func (c testClock) Now() time.Time { return c.now }
 
 type testIDs struct{ n atomic.Int64 }
 
-func (g *testIDs) NewID() (string, error) { return fmt.Sprintf("uuid-%d", g.n.Add(1)), nil }
+func (g *testIDs) NewID() (string, error) { return uuid.NewString(), nil }
 
 func (g *testIDs) NewToken(_ int) (string, error) {
 	return fmt.Sprintf("RWD%05d", g.n.Add(1)), nil
@@ -226,6 +228,10 @@ func (t tokenStore) GetTokenByHash(_ context.Context, h string) (*appauth.Stored
 	return &cp, nil
 }
 
+func (t tokenStore) GetTokenByHashForUpdate(ctx context.Context, h string) (*appauth.StoredRefreshToken, error) {
+	return t.GetTokenByHash(ctx, h)
+}
+
 func (t tokenStore) RevokeByID(_ context.Context, id string, at time.Time) error {
 	for _, tok := range t.tokens {
 		if tok.ID == id {
@@ -324,7 +330,7 @@ func (l loyaltyStore) GetByIdempotencyKey(_ context.Context, bizID, key string) 
 			return &cp, nil
 		}
 	}
-	return nil, errors.New("not found")
+	return nil, nil
 }
 
 func (l loyaltyStore) CountInRange(_ context.Context, bizID, custID string, start, end time.Time) (int, error) {
@@ -353,7 +359,7 @@ func (l loyaltyStore) ListActive(_ context.Context, bizID, custID string, now ti
 	return out, nil
 }
 
-func (l loyaltyStore) MarkConsumed(_ context.Context, ids []string, at time.Time, rcid string) error {
+func (l loyaltyStore) MarkConsumed(_ context.Context, _ string, ids []string, at time.Time, rcid string) error {
 	set := map[string]bool{}
 	for _, id := range ids {
 		set[id] = true
@@ -429,7 +435,7 @@ type redStore struct{ *inMemAll }
 func (r redStore) GetByIdempotencyKey(_ context.Context, bizID, key string) (*coupon.Redemption, error) {
 	rec, ok := r.redemptions[bizID+":"+key]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, nil
 	}
 	cp := *rec
 	return &cp, nil
@@ -484,6 +490,11 @@ func doJSON(t *testing.T, router http.Handler, method, path string, body any, co
 	req.RemoteAddr = "127.0.0.1:12345"
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if len(cookies) > 0 && (method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete) {
+		if headers == nil || headers["Origin"] == "" {
+			req.Header.Set("Origin", "http://localhost:5173")
+		}
 	}
 	for _, c := range cookies {
 		req.AddCookie(c)
@@ -608,8 +619,21 @@ func TestFullHTTPEndToEndFlowsSecurityAndRBAC(t *testing.T) {
 	}
 	_ = json.Unmarshal(custRec.Body.Bytes(), &createdCust)
 
-	if lkpRec := doJSON(t, router, http.MethodGet, "/api/v1/reception/customers/lookup?qr="+createdCust.QRToken, nil, recCookies, nil); lkpRec.Code != http.StatusOK {
+	lkpRec := doJSON(t, router, http.MethodPost, "/api/v1/reception/customers/lookup", map[string]string{
+		"qr": createdCust.QRToken,
+	}, recCookies, nil)
+	if lkpRec.Code != http.StatusOK {
 		t.Fatalf("LookupCustomer status = %d body = %s", lkpRec.Code, lkpRec.Body.String())
+	}
+	if strings.Contains(lkpRec.Body.String(), "qr_token") || strings.Contains(lkpRec.Body.String(), "email") {
+		t.Fatalf("LookupCustomer must not leak qr_token or email, got %s", lkpRec.Body.String())
+	}
+
+	// Malformed UUID in GrantStamp rejected with 400 BAD_REQUEST
+	if badUUID := doJSON(t, router, http.MethodPost, "/api/v1/reception/stamps", map[string]string{
+		"customer_id": "not-a-uuid",
+	}, recCookies, map[string]string{"Idempotency-Key": "bad-uuid-key"}); badUUID.Code != http.StatusBadRequest {
+		t.Fatalf("malformed UUID status = %d, want 400", badUUID.Code)
 	}
 
 	// RF06: Grant stamp triggers reward coupon
@@ -652,14 +676,19 @@ func TestFullHTTPEndToEndFlowsSecurityAndRBAC(t *testing.T) {
 		t.Fatalf("BusinessSummary status = %d body = %s", sumRec.Code, sumRec.Body.String())
 	}
 
-	// RF03: Deactivate reception blocks READ lookup immediately via RequireActiveStaff
+	// RF03: Deactivate reception blocks lookup AND /auth/me immediately via RequireActiveStaff
 	if deactRec := doJSON(t, router, http.MethodPatch, "/api/v1/admin/staff/"+createdStaff.ID+"/status", map[string]bool{
 		"active": false,
 	}, adminCookies, nil); deactRec.Code != http.StatusOK {
 		t.Fatalf("Deactivate staff status = %d body = %s", deactRec.Code, deactRec.Body.String())
 	}
-	if blockedRec := doJSON(t, router, http.MethodGet, "/api/v1/reception/customers/lookup?qr="+createdCust.QRToken, nil, recCookies, nil); blockedRec.Code != http.StatusForbidden {
+	if blockedRec := doJSON(t, router, http.MethodPost, "/api/v1/reception/customers/lookup", map[string]string{
+		"qr": createdCust.QRToken,
+	}, recCookies, nil); blockedRec.Code != http.StatusForbidden {
 		t.Fatalf("deactivated reception lookup status = %d, want 403", blockedRec.Code)
+	}
+	if blockedMe := doJSON(t, router, http.MethodGet, "/api/v1/auth/me", nil, recCookies, nil); blockedMe.Code != http.StatusForbidden {
+		t.Fatalf("deactivated reception /auth/me status = %d, want 403", blockedMe.Code)
 	}
 
 	// RF11: Customer login, portal access, and RBAC rejection on admin route

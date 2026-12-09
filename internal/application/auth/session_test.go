@@ -90,6 +90,10 @@ func (m *memTokenStore) GetTokenByHash(_ context.Context, hash string) (*appauth
 	return &cp, nil
 }
 
+func (m *memTokenStore) GetTokenByHashForUpdate(ctx context.Context, hash string) (*appauth.StoredRefreshToken, error) {
+	return m.GetTokenByHash(ctx, hash)
+}
+
 func (m *memTokenStore) RevokeByID(_ context.Context, id string, at time.Time) error {
 	if t, ok := m.byID[id]; ok {
 		ts := at

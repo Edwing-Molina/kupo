@@ -2,6 +2,7 @@ package coupon_test
 
 import (
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -346,5 +347,27 @@ func TestCouponNewValidationErrors(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestPercentageNoIntegerOverflow(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	c, err := coupon.New(coupon.CreateParams{
+		ID: "1", BusinessID: "b1", Code: "MAX100", DiscountType: coupon.DiscountPercentage,
+		DiscountValue: 100, Currency: vo.Currency("MXN"), MaxUses: 1,
+		StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour),
+	}, now)
+	if err != nil {
+		t.Fatalf("New err: %v", err)
+	}
+
+	res, err := c.Evaluate("cus-1", math.MaxInt64, vo.Currency("MXN"), now)
+	if err != nil {
+		t.Fatalf("Evaluate MaxInt64 err: %v", err)
+	}
+	if res.DiscountAmount != math.MaxInt64 || res.FinalAmount != 0 {
+		t.Fatalf("got discount=%d final=%d, want %d and 0", res.DiscountAmount, res.FinalAmount, int64(math.MaxInt64))
 	}
 }

@@ -37,6 +37,7 @@ type RouterDeps struct {
 type apiHandler struct {
 	logger        *slog.Logger
 	clk           clock.Clock
+	staffStatus   StaffStatusFinder
 	authSvc       *appauth.Service
 	sessionSvc    *appauth.SessionService
 	customerSvc   *appcustomer.Service
@@ -59,12 +60,13 @@ func NewRouter(d RouterDeps) http.Handler {
 	mux := NewHealthRouter()
 
 	if d.AuthService == nil {
-		return securityHeaders(mux)
+		return securityHeaders(d.CookieSecure)(mux)
 	}
 
 	h := &apiHandler{
 		logger:        d.Logger,
 		clk:           d.Clock,
+		staffStatus:   d.StaffStatus,
 		authSvc:       d.AuthService,
 		sessionSvc:    d.SessionService,
 		customerSvc:   d.CustomerSvc,
@@ -83,7 +85,12 @@ func NewRouter(d RouterDeps) http.Handler {
 	if rateWindow == 0 {
 		rateWindow = time.Minute
 	}
-	rl := NewRateLimiter(rateLimit, rateWindow, d.Clock)
+	opRL := NewRateLimiter(rateLimit, rateWindow, d.Clock)
+	authLimit := rateLimit / 2
+	if authLimit < 10 {
+		authLimit = rateLimit
+	}
+	authRL := NewRateLimiter(authLimit, rateWindow, d.Clock)
 
 	authMW := requireAuth(d.TokenVerifier, d.Clock, d.Logger)
 	activeStaffMW := requireActiveStaff(d.StaffStatus, d.Logger)
@@ -91,17 +98,17 @@ func NewRouter(d RouterDeps) http.Handler {
 	receptionOrAdmin := chain(authMW, activeStaffMW, requireRole(d.Logger, domainauth.RoleReception, domainauth.RoleAdmin))
 	customerOnly := chain(authMW, requireRole(d.Logger, domainauth.RoleCustomer))
 
-	// Auth & Registro público (con rate limiting)
-	mux.Handle("POST /api/v1/auth/register/business", rl.Middleware(http.HandlerFunc(h.handleRegisterBusiness)))
-	mux.Handle("POST /api/v1/auth/register/customer", rl.Middleware(http.HandlerFunc(h.handleRegisterCustomerSelf)))
-	mux.Handle("POST /api/v1/auth/login/staff", rl.Middleware(http.HandlerFunc(h.handleLoginStaff)))
-	mux.Handle("POST /api/v1/auth/login/customer", rl.Middleware(http.HandlerFunc(h.handleLoginCustomer)))
-	mux.Handle("POST /api/v1/auth/refresh", rl.Middleware(http.HandlerFunc(h.handleRefresh)))
-	mux.Handle("POST /api/v1/auth/logout", http.HandlerFunc(h.handleLogout))
+	// Auth & Registro público (con rate limiting estricto para Argon2id)
+	mux.Handle("POST /api/v1/auth/register/business", authRL.Middleware(http.HandlerFunc(h.handleRegisterBusiness)))
+	mux.Handle("POST /api/v1/auth/register/customer", authRL.Middleware(http.HandlerFunc(h.handleRegisterCustomerSelf)))
+	mux.Handle("POST /api/v1/auth/login/staff", authRL.Middleware(http.HandlerFunc(h.handleLoginStaff)))
+	mux.Handle("POST /api/v1/auth/login/customer", authRL.Middleware(http.HandlerFunc(h.handleLoginCustomer)))
+	mux.Handle("POST /api/v1/auth/refresh", authRL.Middleware(http.HandlerFunc(h.handleRefresh)))
+	mux.Handle("POST /api/v1/auth/logout", authRL.Middleware(http.HandlerFunc(h.handleLogout)))
 	mux.Handle("GET /api/v1/auth/me", authMW(http.HandlerFunc(h.handleMe)))
 
 	// Panel Administrador (RF03, RF05, RF07, RF10, RF12)
-	mux.Handle("POST /api/v1/admin/staff", adminOnly(http.HandlerFunc(h.handleCreateReception)))
+	mux.Handle("POST /api/v1/admin/staff", authRL.Middleware(adminOnly(http.HandlerFunc(h.handleCreateReception))))
 	mux.Handle("GET /api/v1/admin/staff", adminOnly(http.HandlerFunc(h.handleListStaff)))
 	mux.Handle("PATCH /api/v1/admin/staff/{id}/status", adminOnly(http.HandlerFunc(h.handleSetReceptionStatus)))
 	mux.Handle("PUT /api/v1/admin/loyalty-program", adminOnly(http.HandlerFunc(h.handleConfigureLoyalty)))
@@ -110,16 +117,16 @@ func NewRouter(d RouterDeps) http.Handler {
 	mux.Handle("GET /api/v1/admin/summary", adminOnly(http.HandlerFunc(h.handleBusinessSummary)))
 
 	// Panel Recepción (RF04, RF06, RF08, RF09)
-	mux.Handle("POST /api/v1/reception/customers", receptionOrAdmin(http.HandlerFunc(h.handleRegisterCustomerReception)))
-	mux.Handle("GET /api/v1/reception/customers/lookup", rl.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleLookupCustomer))))
-	mux.Handle("POST /api/v1/reception/stamps", receptionOrAdmin(http.HandlerFunc(h.handleGrantStamp)))
-	mux.Handle("POST /api/v1/reception/coupons/validate", rl.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleValidateCoupon))))
-	mux.Handle("POST /api/v1/reception/coupons/redeem", rl.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleRedeemCoupon))))
+	mux.Handle("POST /api/v1/reception/customers", authRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleRegisterCustomerReception))))
+	mux.Handle("POST /api/v1/reception/customers/lookup", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleLookupCustomer))))
+	mux.Handle("POST /api/v1/reception/stamps", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleGrantStamp))))
+	mux.Handle("POST /api/v1/reception/coupons/validate", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleValidateCoupon))))
+	mux.Handle("POST /api/v1/reception/coupons/redeem", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleRedeemCoupon))))
 
 	// Portal Cliente (RF11)
 	mux.Handle("GET /api/v1/customer/portal", customerOnly(http.HandlerFunc(h.handleCustomerPortal)))
 
-	return securityHeaders(csrfMiddleware(d.AllowedOrigins, d.Logger)(mux))
+	return securityHeaders(d.CookieSecure)(csrfMiddleware(d.AllowedOrigins, d.Logger)(mux))
 }
 
 func chain(mws ...func(http.Handler) http.Handler) func(http.Handler) http.Handler {

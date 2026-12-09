@@ -17,6 +17,7 @@ import (
 const (
 	accessCookieName  = "kupo_access"
 	refreshCookieName = "kupo_refresh"
+	maxRateBuckets    = 10000
 )
 
 type claimsCtxKey struct{}
@@ -36,30 +37,56 @@ func claimsFromContext(ctx context.Context) (domainauth.Claims, bool) {
 	return c, ok
 }
 
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		next.ServeHTTP(w, r)
-	})
+func securityHeaders(cookieSecure bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+			if cookieSecure {
+				w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
-// csrfMiddleware exige Content-Type JSON en mutaciones con cuerpo y valida Origin / Sec-Fetch-Site (ADR 0003).
+// csrfMiddleware protege mutaciones contra CSRF en modo fail-closed cuando existen cookies de sesión (ADR 0003).
 func csrfMiddleware(allowedOrigins []string, logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if isMutatingMethod(r.Method) {
-				if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
-					if !slices.Contains(allowedOrigins, origin) {
-						writeError(w, logger, domainauth.ErrForbidden)
-						return
-					}
-				}
-				if sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); sfs != "" && sfs != "same-origin" && sfs != "same-site" && sfs != "none" {
+				origin := strings.TrimSpace(r.Header.Get("Origin"))
+				sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
+
+				if origin != "" && !slices.Contains(allowedOrigins, origin) {
 					writeError(w, logger, domainauth.ErrForbidden)
 					return
 				}
+
+				switch sfs {
+				case "", "same-origin", "none":
+					// permitido si cumple la regla de origen/cookies abajo
+				case "same-site":
+					// En same-site (subdominios), exigir Origin explícitamente en allowlist.
+					if origin == "" {
+						writeError(w, logger, domainauth.ErrForbidden)
+						return
+					}
+				default:
+					writeError(w, logger, domainauth.ErrForbidden)
+					return
+				}
+
+				// Fail-closed: si la petición lleva cookies de sesión, exigir al menos Origin o Sec-Fetch-Site válido.
+				if hasSessionCookie(r) && origin == "" && sfs == "" {
+					writeError(w, logger, domainauth.ErrForbidden)
+					return
+				}
+
 				if r.ContentLength != 0 {
 					ct := r.Header.Get("Content-Type")
 					if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(ct)), "application/json") {
@@ -71,6 +98,16 @@ func csrfMiddleware(allowedOrigins []string, logger *slog.Logger) func(http.Hand
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func hasSessionCookie(r *http.Request) bool {
+	if _, err := r.Cookie(accessCookieName); err == nil {
+		return true
+	}
+	if _, err := r.Cookie(refreshCookieName); err == nil {
+		return true
+	}
+	return false
 }
 
 func isMutatingMethod(method string) bool {
@@ -141,7 +178,7 @@ type rateBucket struct {
 	resetAt time.Time
 }
 
-// RateLimiter implementa un limitador simple por IP y ventana fija seguro para concurrencia (RNF05).
+// RateLimiter implementa un limitador acotado en memoria por IP y ventana fija con evicción de buckets expirados (RNF05).
 type RateLimiter struct {
 	mu      sync.Mutex
 	buckets map[string]rateBucket
@@ -150,7 +187,7 @@ type RateLimiter struct {
 	clk     clock.Clock
 }
 
-// NewRateLimiter crea un limitador de peticiones por IP.
+// NewRateLimiter crea un limitador de peticiones por IP con protección contra crecimiento ilimitado de memoria.
 func NewRateLimiter(limit int, window time.Duration, clk clock.Clock) *RateLimiter {
 	return &RateLimiter{
 		buckets: make(map[string]rateBucket),
@@ -171,6 +208,18 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 		now := rl.clk.Now().UTC()
 
 		rl.mu.Lock()
+		if len(rl.buckets) >= maxRateBuckets {
+			for k, v := range rl.buckets {
+				if !now.Before(v.resetAt) {
+					delete(rl.buckets, k)
+				}
+			}
+			// Si aún supera el tope bajo ataque distribuido, reiniciar mapa para evitar OOM.
+			if len(rl.buckets) >= maxRateBuckets {
+				clear(rl.buckets)
+			}
+		}
+
 		b, ok := rl.buckets[ip]
 		if !ok || !now.Before(b.resetAt) {
 			b = rateBucket{count: 0, resetAt: now.Add(rl.window)}

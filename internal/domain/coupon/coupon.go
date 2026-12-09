@@ -258,7 +258,8 @@ func (c *Coupon) Evaluate(customerID string, orderAmount int64, currency vo.Curr
 	var discount int64
 	switch c.DiscountType {
 	case DiscountPercentage:
-		discount = (orderAmount * c.DiscountValue) / 100
+		// Aritmética libre de integer overflow para todo orderAmount > 0 y DiscountValue en [1, 100].
+		discount = (orderAmount/100)*c.DiscountValue + ((orderAmount%100)*c.DiscountValue)/100
 		if c.MaxDiscountAmount != nil && discount > *c.MaxDiscountAmount {
 			discount = *c.MaxDiscountAmount
 		}
@@ -266,6 +267,9 @@ func (c *Coupon) Evaluate(customerID string, orderAmount int64, currency vo.Curr
 		discount = c.DiscountValue
 	}
 
+	if discount < 0 {
+		discount = 0
+	}
 	if discount > orderAmount {
 		discount = orderAmount
 	}

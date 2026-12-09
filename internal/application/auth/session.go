@@ -37,10 +37,11 @@ type StoredRefreshToken struct {
 	CreatedAt time.Time
 }
 
-// RefreshTokenStore persiste, busca y revoca refresh tokens.
+// RefreshTokenStore persiste, bloquea, busca y revoca refresh tokens.
 type RefreshTokenStore interface {
 	CreateToken(ctx context.Context, t StoredRefreshToken) error
 	GetTokenByHash(ctx context.Context, tokenHash string) (*StoredRefreshToken, error)
+	GetTokenByHashForUpdate(ctx context.Context, tokenHash string) (*StoredRefreshToken, error)
 	RevokeByID(ctx context.Context, id string, revokedAt time.Time) error
 	RevokeAllForUser(ctx context.Context, userID, userType string) error
 }
@@ -70,9 +71,10 @@ type SessionService struct {
 	clk        clock.Clock
 	ids        clock.IDGenerator
 	refreshTTL time.Duration
+	dummyHash  string
 }
 
-// NewSessionService construye el servicio de sesiones (RF02).
+// NewSessionService construye el servicio de sesiones precomputando un hash dummy anti-timing oracle.
 func NewSessionService(
 	tx application.TxManager,
 	staff StaffLookupByEmail,
@@ -84,6 +86,7 @@ func NewSessionService(
 	ids clock.IDGenerator,
 	refreshTTL time.Duration,
 ) *SessionService {
+	dummy, _ := hasher.Hash("kupo-dummy-timing-shield-password")
 	return &SessionService{
 		tx:         tx,
 		staff:      staff,
@@ -94,16 +97,19 @@ func NewSessionService(
 		clk:        clk,
 		ids:        ids,
 		refreshTTL: refreshTTL,
+		dummyHash:  dummy,
 	}
 }
 
-// LoginStaff autentica cuentas ADMIN y RECEPTION verificando estado ACTIVE (RF02, RF03).
+// LoginStaff autentica cuentas ADMIN y RECEPTION verificando estado ACTIVE sin timing oracle (RF02, RF03).
 func (s *SessionService) LoginStaff(ctx context.Context, email, password string) (SessionTokens, error) {
-	u, err := s.staff.GetByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
-	if err != nil {
+	if len(password) == 0 || len(password) > 128 {
 		return SessionTokens{}, domainauth.ErrUnauthorized
 	}
-	if !u.IsActive() {
+
+	u, err := s.staff.GetByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
+	if err != nil || !u.IsActive() {
+		_, _ = s.hasher.Verify(password, s.dummyHash)
 		return SessionTokens{}, domainauth.ErrUnauthorized
 	}
 	ok, err := s.hasher.Verify(password, u.PasswordHash)
@@ -115,10 +121,10 @@ func (s *SessionService) LoginStaff(ctx context.Context, email, password string)
 	return s.issueSession(ctx, claims, "STAFF")
 }
 
-// LoginCustomer autentica un Cliente mediante correo o teléfono E.164 + contraseña (RF02).
+// LoginCustomer autentica un Cliente mediante correo o teléfono E.164 + contraseña sin timing oracle (RF02).
 func (s *SessionService) LoginCustomer(ctx context.Context, identifier, password string) (SessionTokens, error) {
 	id := strings.TrimSpace(identifier)
-	if id == "" {
+	if id == "" || len(password) == 0 || len(password) > 128 {
 		return SessionTokens{}, domainauth.ErrUnauthorized
 	}
 
@@ -129,11 +135,13 @@ func (s *SessionService) LoginCustomer(ctx context.Context, identifier, password
 	} else {
 		phone, phoneErr := vo.NewPhone(id)
 		if phoneErr != nil {
+			_, _ = s.hasher.Verify(password, s.dummyHash)
 			return SessionTokens{}, domainauth.ErrUnauthorized
 		}
 		c, err = s.customers.GetByPhone(ctx, phone)
 	}
 	if err != nil {
+		_, _ = s.hasher.Verify(password, s.dummyHash)
 		return SessionTokens{}, domainauth.ErrUnauthorized
 	}
 
@@ -146,7 +154,7 @@ func (s *SessionService) LoginCustomer(ctx context.Context, identifier, password
 	return s.issueSession(ctx, claims, "CUSTOMER")
 }
 
-// Refresh rota el refresh token; si se presenta uno ya revocado, revoca todas las sesiones del usuario (ADR 0003).
+// Refresh rota el refresh token bajo bloqueo FOR UPDATE; si detecta reuso, revoca todas las sesiones fuera del rollback.
 func (s *SessionService) Refresh(ctx context.Context, rawRefreshToken string) (SessionTokens, error) {
 	if strings.TrimSpace(rawRefreshToken) == "" {
 		return SessionTokens{}, domainauth.ErrUnauthorized
@@ -156,15 +164,18 @@ func (s *SessionService) Refresh(ctx context.Context, rawRefreshToken string) (S
 	hashHex := s.signer.HashToken(rawRefreshToken)
 
 	var out SessionTokens
+	var reuseUserID, reuseUserType string
+
 	err := s.tx.WithinTx(ctx, func(txCtx context.Context) error {
-		stored, err := s.tokensRepo.GetTokenByHash(txCtx, hashHex)
+		stored, err := s.tokensRepo.GetTokenByHashForUpdate(txCtx, hashHex)
 		if err != nil {
 			return domainauth.ErrUnauthorized
 		}
 
-		// Detección de reuso de refresh token revocado -> revocar todas las sesiones del usuario.
+		// Detección de reuso: marcamos usuario para revocar todas sus sesiones fuera de esta transacción abortada.
 		if stored.RevokedAt != nil {
-			_ = s.tokensRepo.RevokeAllForUser(txCtx, stored.UserID, stored.UserType)
+			reuseUserID = stored.UserID
+			reuseUserType = stored.UserType
 			return domainauth.ErrUnauthorized
 		}
 		if !stored.ExpiresAt.After(now) {
@@ -172,7 +183,7 @@ func (s *SessionService) Refresh(ctx context.Context, rawRefreshToken string) (S
 		}
 
 		if err := s.tokensRepo.RevokeByID(txCtx, stored.ID, now); err != nil {
-			return fmt.Errorf("revoke rotated refresh token: %w", err)
+			return domainauth.ErrUnauthorized
 		}
 
 		var claims domainauth.Claims
@@ -201,6 +212,10 @@ func (s *SessionService) Refresh(ctx context.Context, rawRefreshToken string) (S
 		return nil
 	})
 	if err != nil {
+		if reuseUserID != "" {
+			// Ejecutar en el contexto externo para que la revocación global persista tras el rollback.
+			_ = s.tokensRepo.RevokeAllForUser(ctx, reuseUserID, reuseUserType)
+		}
 		return SessionTokens{}, err
 	}
 	return out, nil
@@ -215,7 +230,8 @@ func (s *SessionService) Logout(ctx context.Context, rawRefreshToken string) err
 	if err != nil {
 		return nil
 	}
-	return s.tokensRepo.RevokeByID(ctx, stored.ID, s.clk.Now().UTC())
+	_ = s.tokensRepo.RevokeByID(ctx, stored.ID, s.clk.Now().UTC())
+	return nil
 }
 
 func (s *SessionService) issueSession(ctx context.Context, claims domainauth.Claims, userType string) (SessionTokens, error) {

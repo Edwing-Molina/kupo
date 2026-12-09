@@ -204,7 +204,16 @@ func (r *RefreshTokenRepo) CreateToken(ctx context.Context, t appauth.StoredRefr
 
 // GetTokenByHash implementa auth.RefreshTokenStore buscando un refresh token por hash SHA-256.
 func (r *RefreshTokenRepo) GetTokenByHash(ctx context.Context, tokenHash string) (*appauth.StoredRefreshToken, error) {
-	t, err := r.GetByHash(ctx, tokenHash)
+	return r.getTokenByHash(ctx, tokenHash, false)
+}
+
+// GetTokenByHashForUpdate bloquea la fila del refresh token (FOR UPDATE) para rotación atómica.
+func (r *RefreshTokenRepo) GetTokenByHashForUpdate(ctx context.Context, tokenHash string) (*appauth.StoredRefreshToken, error) {
+	return r.getTokenByHash(ctx, tokenHash, true)
+}
+
+func (r *RefreshTokenRepo) getTokenByHash(ctx context.Context, tokenHash string, forUpdate bool) (*appauth.StoredRefreshToken, error) {
+	t, err := r.getByHash(ctx, tokenHash, forUpdate)
 	if err != nil {
 		return nil, err
 	}
@@ -232,10 +241,17 @@ func (r *RefreshTokenRepo) Create(ctx context.Context, t RefreshToken) error {
 
 // GetByHash busca un refresh token por su hash SHA-256.
 func (r *RefreshTokenRepo) GetByHash(ctx context.Context, tokenHash string) (*RefreshToken, error) {
-	const q = `
+	return r.getByHash(ctx, tokenHash, false)
+}
+
+func (r *RefreshTokenRepo) getByHash(ctx context.Context, tokenHash string, forUpdate bool) (*RefreshToken, error) {
+	q := `
 		SELECT id, user_id, user_type, token_hash, expires_at, revoked_at, created_at
 		FROM refresh_tokens
 		WHERE token_hash = $1`
+	if forUpdate {
+		q += ` FOR UPDATE`
+	}
 	var t RefreshToken
 	err := querier(ctx, r.pool).QueryRow(ctx, q, tokenHash).Scan(
 		&t.ID, &t.UserID, &t.UserType, &t.TokenHash, &t.ExpiresAt, &t.RevokedAt, &t.CreatedAt,
@@ -251,11 +267,17 @@ func (r *RefreshTokenRepo) GetByHash(ctx context.Context, tokenHash string) (*Re
 	return &t, nil
 }
 
-// RevokeByID marca como revocado un refresh token específico.
+// RevokeByID marca como revocado un refresh token específico verificando que siga activo.
 func (r *RefreshTokenRepo) RevokeByID(ctx context.Context, id string, revokedAt time.Time) error {
 	const q = `UPDATE refresh_tokens SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL`
-	_, err := querier(ctx, r.pool).Exec(ctx, q, id, revokedAt.UTC())
-	return err
+	tag, err := querier(ctx, r.pool).Exec(ctx, q, id, revokedAt.UTC())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domainauth.ErrUnauthorized
+	}
+	return nil
 }
 
 // RevokeAllForUser revoca todos los refresh tokens activos de un usuario (al desactivar o detectar reuso).

@@ -13,8 +13,8 @@ import (
 	"cupones-app/internal/domain/vo"
 )
 
-// ErrWeakPassword indica que la contraseña del cliente tiene menos de 8 caracteres.
-var ErrWeakPassword = errors.New("password must be at least 8 characters")
+// ErrWeakPassword indica que la contraseña del cliente no cumple la longitud permitida (8..128 bytes).
+var ErrWeakPassword = errors.New("password must be between 8 and 128 characters")
 
 // PasswordHasher abstrae el hash de contraseñas.
 type PasswordHasher interface {
@@ -66,7 +66,7 @@ type RegisterInput struct {
 
 // Register crea un cliente global con QR opaco único y, si proviene de mostrador, lo vincula al negocio.
 func (s *Service) Register(ctx context.Context, in RegisterInput) (*domaincustomer.Customer, error) {
-	if len(in.Password) < 8 {
+	if len(in.Password) < 8 || len(in.Password) > 128 {
 		return nil, ErrWeakPassword
 	}
 

@@ -33,7 +33,7 @@ type StampRepository interface {
 	CountInRange(ctx context.Context, businessID, customerID string, startUTC, endUTC time.Time) (int, error)
 	Insert(ctx context.Context, s *domainloyalty.Stamp) error
 	ListActive(ctx context.Context, businessID, customerID string, nowUTC time.Time) ([]domainloyalty.Stamp, error)
-	MarkConsumed(ctx context.Context, stampIDs []string, consumedAt time.Time, rewardCouponID string) error
+	MarkConsumed(ctx context.Context, businessID string, stampIDs []string, consumedAt time.Time, rewardCouponID string) error
 	SetTriggeredReward(ctx context.Context, stampID, rewardCouponID string) error
 }
 
@@ -135,9 +135,12 @@ func (s *Service) GrantStamp(ctx context.Context, in GrantStampInput) (GrantStam
 
 		now := s.clk.Now().UTC()
 
-		// Verificación de idempotencia dentro del lock.
+		// Verificación de idempotencia dentro del lock (nil, nil indica que no existe registro previo).
 		existing, err := s.stamps.GetByIdempotencyKey(txCtx, in.BusinessID, key)
-		if err == nil && existing != nil {
+		if err != nil {
+			return fmt.Errorf("lookup stamp idempotency key: %w", err)
+		}
+		if existing != nil {
 			if existing.CustomerID != in.CustomerID {
 				return application.ErrIdempotencyConflict
 			}
@@ -235,7 +238,7 @@ func (s *Service) GrantStamp(ctx context.Context, in GrantStampInput) (GrantStam
 		for i, st := range consumed {
 			consumedIDs[i] = st.ID
 		}
-		if err := s.stamps.MarkConsumed(txCtx, consumedIDs, now, rewardCoupon.ID); err != nil {
+		if err := s.stamps.MarkConsumed(txCtx, in.BusinessID, consumedIDs, now, rewardCoupon.ID); err != nil {
 			return fmt.Errorf("mark consumed stamps: %w", err)
 		}
 		if err := s.stamps.SetTriggeredReward(txCtx, newStamp.ID, rewardCoupon.ID); err != nil {

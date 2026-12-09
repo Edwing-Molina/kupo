@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"cupones-app/internal/application"
 	"cupones-app/internal/domain/coupon"
 	"cupones-app/internal/domain/vo"
 
@@ -171,7 +172,7 @@ type RedemptionRepo struct {
 // NewRedemptionRepo crea el repositorio PostgreSQL de redenciones.
 func NewRedemptionRepo(pool *pgxpool.Pool) *RedemptionRepo { return &RedemptionRepo{pool: pool} }
 
-// GetByIdempotencyKey busca una redención previa por (business_id, idempotency_key).
+// GetByIdempotencyKey busca una redención previa por (business_id, idempotency_key); retorna (nil, nil) si no existe.
 func (r *RedemptionRepo) GetByIdempotencyKey(ctx context.Context, businessID, key string) (*coupon.Redemption, error) {
 	const q = `
 		SELECT id, business_id, coupon_id, customer_id, redeemed_by_staff_id,
@@ -186,6 +187,9 @@ func (r *RedemptionRepo) GetByIdempotencyKey(ctx context.Context, businessID, ke
 		&rec.IdempotencyKey, &rec.OrderAmount, &rec.DiscountAmount, &rec.FinalAmount,
 		&curr, &rec.RedeemedAt,
 	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -220,6 +224,9 @@ func (r *RedemptionRepo) Create(ctx context.Context, rec *coupon.Redemption) err
 	)
 	if isUniqueViolation(err, "uq_redemptions_coupon_customer") {
 		return coupon.ErrCouponAlreadyRedeemedByUser
+	}
+	if isUniqueViolation(err, "uq_redemptions_business_idempotency") {
+		return application.ErrIdempotencyConflict
 	}
 	return err
 }

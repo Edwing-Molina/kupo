@@ -16,8 +16,8 @@ import (
 var (
 	// ErrEmailAlreadyExists indica que el correo de personal ya está registrado.
 	ErrEmailAlreadyExists = errors.New("email already exists")
-	// ErrWeakPassword indica que la contraseña no cumple la longitud mínima.
-	ErrWeakPassword = errors.New("password must be at least 8 characters")
+	// ErrWeakPassword indica que la contraseña no cumple la longitud permitida (8..128 bytes).
+	ErrWeakPassword = errors.New("password must be between 8 and 128 characters")
 	// ErrStaffNotFound indica que el usuario de personal no existe en el negocio.
 	ErrStaffNotFound = errors.New("staff user not found")
 )
@@ -96,7 +96,7 @@ type RegisterBusinessOutput struct {
 
 // RegisterBusiness crea de forma atómica un negocio multi-tenant y su cuenta inicial ADMIN (RF01).
 func (s *Service) RegisterBusiness(ctx context.Context, in RegisterBusinessInput) (RegisterBusinessOutput, error) {
-	if len(in.Password) < 8 {
+	if len(in.Password) < 8 || len(in.Password) > 128 {
 		return RegisterBusinessOutput{}, ErrWeakPassword
 	}
 
@@ -151,7 +151,7 @@ type CreateReceptionInput struct {
 
 // CreateReception crea una cuenta activa con rol RECEPTION aislada al negocio del Administrador.
 func (s *Service) CreateReception(ctx context.Context, in CreateReceptionInput) (*domainauth.StaffUser, error) {
-	if len(in.Password) < 8 {
+	if len(in.Password) < 8 || len(in.Password) > 128 {
 		return nil, ErrWeakPassword
 	}
 

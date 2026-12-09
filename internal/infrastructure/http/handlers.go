@@ -10,11 +10,22 @@ import (
 	appcoupon "cupones-app/internal/application/coupon"
 	appcustomer "cupones-app/internal/application/customer"
 	apployalty "cupones-app/internal/application/loyalty"
+	domainauth "cupones-app/internal/domain/auth"
 	domaincoupon "cupones-app/internal/domain/coupon"
 	domainloyalty "cupones-app/internal/domain/loyalty"
 	"cupones-app/internal/domain/vo"
 	"cupones-app/internal/infrastructure/security"
+
+	"github.com/google/uuid"
 )
+
+func parseCanonicalUUID(raw string) (string, error) {
+	u, err := uuid.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", errBadRequest
+	}
+	return u.String(), nil
+}
 
 func (h *apiHandler) setSessionCookies(w http.ResponseWriter, tokens appauth.SessionTokens) {
 	http.SetCookie(w, &http.Cookie{
@@ -218,6 +229,13 @@ func (h *apiHandler) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (h *apiHandler) handleMe(w http.ResponseWriter, r *http.Request) {
 	claims, _ := claimsFromContext(r.Context())
+	if claims.Role == domainauth.RoleAdmin || claims.Role == domainauth.RoleReception {
+		status, err := h.staffStatus.GetStatusByID(r.Context(), claims.UserID)
+		if err != nil || status != domainauth.StaffStatusActive {
+			writeError(w, h.logger, domainauth.ErrStaffInactive)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user_id":     claims.UserID,
 		"role":        claims.Role,
@@ -279,7 +297,11 @@ func (h *apiHandler) handleListStaff(w http.ResponseWriter, r *http.Request) {
 
 func (h *apiHandler) handleSetReceptionStatus(w http.ResponseWriter, r *http.Request) {
 	claims, _ := claimsFromContext(r.Context())
-	staffID := r.PathValue("id")
+	staffID, err := parseCanonicalUUID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
 	var req struct {
 		Active bool `json:"active"`
 	}
@@ -359,20 +381,36 @@ func (h *apiHandler) handleConfigureLoyalty(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// handleLookupCustomer recibe qr o phone en cuerpo JSON (evitando PII en URLs) y no expone qr_token ni email.
 func (h *apiHandler) handleLookupCustomer(w http.ResponseWriter, r *http.Request) {
-	qr := r.URL.Query().Get("qr")
-	phone := r.URL.Query().Get("phone")
-	c, err := h.customerSvc.Lookup(r.Context(), qr, phone)
+	var req struct {
+		QR    string `json:"qr"`
+		Phone string `json:"phone"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+
+	qr := strings.TrimSpace(req.QR)
+	if qr != "" {
+		canonicalQR, err := parseCanonicalUUID(qr)
+		if err != nil {
+			writeError(w, h.logger, err)
+			return
+		}
+		qr = canonicalQR
+	}
+
+	c, err := h.customerSvc.Lookup(r.Context(), qr, req.Phone)
 	if err != nil {
 		writeError(w, h.logger, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":       c.ID,
-		"name":     c.Name,
-		"phone":    c.Phone,
-		"email":    c.Email,
-		"qr_token": c.QRToken,
+		"id":    c.ID,
+		"name":  c.Name,
+		"phone": c.Phone,
 	})
 }
 
@@ -387,6 +425,12 @@ func (h *apiHandler) handleGrantStamp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	customerID, err := parseCanonicalUUID(req.CustomerID)
+	if err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if key == "" {
 		key = req.IdempotencyKey
@@ -394,7 +438,7 @@ func (h *apiHandler) handleGrantStamp(w http.ResponseWriter, r *http.Request) {
 
 	out, err := h.loyaltySvc.GrantStamp(r.Context(), apployalty.GrantStampInput{
 		BusinessID:     claims.BusinessID,
-		CustomerID:     req.CustomerID,
+		CustomerID:     customerID,
 		StaffID:        claims.UserID,
 		IdempotencyKey: key,
 	})
@@ -500,11 +544,25 @@ func (h *apiHandler) handleValidateCoupon(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	customerID, err := parseCanonicalUUID(req.CustomerID)
+	if err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+	couponID := strings.TrimSpace(req.CouponID)
+	if couponID != "" {
+		couponID, err = parseCanonicalUUID(couponID)
+		if err != nil {
+			writeError(w, h.logger, err)
+			return
+		}
+	}
+
 	eval, err := h.couponSvc.Validate(r.Context(), appcoupon.ValidateInput{
 		BusinessID:  claims.BusinessID,
-		CouponID:    req.CouponID,
+		CouponID:    couponID,
 		Code:        req.Code,
-		CustomerID:  req.CustomerID,
+		CustomerID:  customerID,
 		OrderAmount: req.OrderAmount,
 		Currency:    vo.Currency(strings.ToUpper(strings.TrimSpace(req.Currency))),
 	})
@@ -536,6 +594,20 @@ func (h *apiHandler) handleRedeemCoupon(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	customerID, err := parseCanonicalUUID(req.CustomerID)
+	if err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+	couponID := strings.TrimSpace(req.CouponID)
+	if couponID != "" {
+		couponID, err = parseCanonicalUUID(couponID)
+		if err != nil {
+			writeError(w, h.logger, err)
+			return
+		}
+	}
+
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if key == "" {
 		key = req.IdempotencyKey
@@ -543,9 +615,9 @@ func (h *apiHandler) handleRedeemCoupon(w http.ResponseWriter, r *http.Request) 
 
 	rec, err := h.couponSvc.Redeem(r.Context(), appcoupon.RedeemInput{
 		BusinessID:     claims.BusinessID,
-		CouponID:       req.CouponID,
+		CouponID:       couponID,
 		Code:           req.Code,
-		CustomerID:     req.CustomerID,
+		CustomerID:     customerID,
 		StaffID:        claims.UserID,
 		IdempotencyKey: key,
 		OrderAmount:    req.OrderAmount,
