@@ -69,7 +69,7 @@ func (m *JWTManager) VerifyAccessToken(tokenString string, now time.Time) (domai
 			return m.secret, nil
 		},
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
-		jwt.WithTimeFunc(func() time.Time { return now.UTC() }),
+		jwt.WithTimeFunc(now.UTC),
 	)
 	if err != nil || !token.Valid {
 		return domainauth.Claims{}, domainauth.ErrUnauthorized
