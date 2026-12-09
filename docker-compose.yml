@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kupo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kupo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kupo_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-kupo}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - kupo_pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kupo} -d ${POSTGRES_DB:-kupo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  kupo_pgdata:
