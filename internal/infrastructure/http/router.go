@@ -1,13 +1,141 @@
-// Package http implementa los adaptadores de transporte HTTP de Kupo sobre net/http.
+// Package http implementa los adaptadores de transporte HTTP de Kupo sobre net/http (Go 1.23+).
 package http
 
-import "net/http"
+import (
+	"log/slog"
+	"net/http"
+	"time"
 
-// NewRouter construye el enrutador HTTP principal usando net/http (Go 1.23+).
-func NewRouter() *http.ServeMux {
+	appauth "cupones-app/internal/application/auth"
+	appcoupon "cupones-app/internal/application/coupon"
+	appcustomer "cupones-app/internal/application/customer"
+	apployalty "cupones-app/internal/application/loyalty"
+	"cupones-app/internal/application/readmodels"
+	domainauth "cupones-app/internal/domain/auth"
+	"cupones-app/internal/domain/clock"
+)
+
+// RouterDeps agrupa todas las dependencias inyectadas al enrutador HTTP de Kupo.
+type RouterDeps struct {
+	Logger         *slog.Logger
+	Clock          clock.Clock
+	TokenVerifier  AccessTokenVerifier
+	StaffStatus    StaffStatusFinder
+	AuthService    *appauth.Service
+	SessionService *appauth.SessionService
+	CustomerSvc    *appcustomer.Service
+	LoyaltySvc     *apployalty.Service
+	CouponSvc      *appcoupon.Service
+	PortalReader   readmodels.CustomerPortalReader
+	SummaryReader  readmodels.BusinessSummaryReader
+	CookieSecure   bool
+	AllowedOrigins []string
+	RateLimit      int
+	RateWindow     time.Duration
+}
+
+type apiHandler struct {
+	logger        *slog.Logger
+	clk           clock.Clock
+	staffStatus   StaffStatusFinder
+	authSvc       *appauth.Service
+	sessionSvc    *appauth.SessionService
+	customerSvc   *appcustomer.Service
+	loyaltySvc    *apployalty.Service
+	couponSvc     *appcoupon.Service
+	portalReader  readmodels.CustomerPortalReader
+	summaryReader readmodels.BusinessSummaryReader
+	cookieSecure  bool
+}
+
+// NewHealthRouter construye el enrutador mínimo de salud (útil en arranque o tests ligeros).
+func NewHealthRouter() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
 	return mux
+}
+
+// NewRouter construye el árbol HTTP completo de Kupo con seguridad, RBAC, CSRF y rate limiting.
+func NewRouter(d RouterDeps) http.Handler {
+	mux := NewHealthRouter()
+
+	if d.AuthService == nil {
+		return securityHeaders(d.CookieSecure)(mux)
+	}
+
+	h := &apiHandler{
+		logger:        d.Logger,
+		clk:           d.Clock,
+		staffStatus:   d.StaffStatus,
+		authSvc:       d.AuthService,
+		sessionSvc:    d.SessionService,
+		customerSvc:   d.CustomerSvc,
+		loyaltySvc:    d.LoyaltySvc,
+		couponSvc:     d.CouponSvc,
+		portalReader:  d.PortalReader,
+		summaryReader: d.SummaryReader,
+		cookieSecure:  d.CookieSecure,
+	}
+
+	rateLimit := d.RateLimit
+	if rateLimit == 0 {
+		rateLimit = 60
+	}
+	rateWindow := d.RateWindow
+	if rateWindow == 0 {
+		rateWindow = time.Minute
+	}
+	opRL := NewRateLimiter(rateLimit, rateWindow, d.Clock)
+	authLimit := rateLimit / 2
+	if authLimit < 10 {
+		authLimit = rateLimit
+	}
+	authRL := NewRateLimiter(authLimit, rateWindow, d.Clock)
+
+	authMW := requireAuth(d.TokenVerifier, d.Clock, d.Logger)
+	activeStaffMW := requireActiveStaff(d.StaffStatus, d.Logger)
+	adminOnly := chain(authMW, activeStaffMW, requireRole(d.Logger, domainauth.RoleAdmin))
+	receptionOrAdmin := chain(authMW, activeStaffMW, requireRole(d.Logger, domainauth.RoleReception, domainauth.RoleAdmin))
+	customerOnly := chain(authMW, requireRole(d.Logger, domainauth.RoleCustomer))
+
+	// Auth & Registro público (con rate limiting estricto para Argon2id)
+	mux.Handle("POST /api/v1/auth/register/business", authRL.Middleware(http.HandlerFunc(h.handleRegisterBusiness)))
+	mux.Handle("POST /api/v1/auth/register/customer", authRL.Middleware(http.HandlerFunc(h.handleRegisterCustomerSelf)))
+	mux.Handle("POST /api/v1/auth/login/staff", authRL.Middleware(http.HandlerFunc(h.handleLoginStaff)))
+	mux.Handle("POST /api/v1/auth/login/customer", authRL.Middleware(http.HandlerFunc(h.handleLoginCustomer)))
+	mux.Handle("POST /api/v1/auth/refresh", authRL.Middleware(http.HandlerFunc(h.handleRefresh)))
+	mux.Handle("POST /api/v1/auth/logout", authRL.Middleware(http.HandlerFunc(h.handleLogout)))
+	mux.Handle("GET /api/v1/auth/me", authMW(http.HandlerFunc(h.handleMe)))
+
+	// Panel Administrador (RF03, RF05, RF07, RF10, RF12)
+	mux.Handle("POST /api/v1/admin/staff", authRL.Middleware(adminOnly(http.HandlerFunc(h.handleCreateReception))))
+	mux.Handle("GET /api/v1/admin/staff", adminOnly(http.HandlerFunc(h.handleListStaff)))
+	mux.Handle("PATCH /api/v1/admin/staff/{id}/status", adminOnly(http.HandlerFunc(h.handleSetReceptionStatus)))
+	mux.Handle("PUT /api/v1/admin/loyalty-program", adminOnly(http.HandlerFunc(h.handleConfigureLoyalty)))
+	mux.Handle("POST /api/v1/admin/coupons", adminOnly(http.HandlerFunc(h.handleCreateCoupon)))
+	mux.Handle("POST /api/v1/admin/coupons/{code}/revoke", adminOnly(http.HandlerFunc(h.handleRevokeCoupon)))
+	mux.Handle("GET /api/v1/admin/summary", adminOnly(http.HandlerFunc(h.handleBusinessSummary)))
+
+	// Panel Recepción (RF04, RF06, RF08, RF09)
+	mux.Handle("POST /api/v1/reception/customers", authRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleRegisterCustomerReception))))
+	mux.Handle("POST /api/v1/reception/customers/lookup", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleLookupCustomer))))
+	mux.Handle("POST /api/v1/reception/stamps", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleGrantStamp))))
+	mux.Handle("POST /api/v1/reception/coupons/validate", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleValidateCoupon))))
+	mux.Handle("POST /api/v1/reception/coupons/redeem", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleRedeemCoupon))))
+
+	// Portal Cliente (RF11)
+	mux.Handle("GET /api/v1/customer/portal", customerOnly(http.HandlerFunc(h.handleCustomerPortal)))
+
+	return securityHeaders(d.CookieSecure)(csrfMiddleware(d.AllowedOrigins, d.Logger)(mux))
+}
+
+func chain(mws ...func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(final http.Handler) http.Handler {
+		for i := len(mws) - 1; i >= 0; i-- {
+			final = mws[i](final)
+		}
+		return final
+	}
 }
 
 func handleHealthz(w http.ResponseWriter, _ *http.Request) {

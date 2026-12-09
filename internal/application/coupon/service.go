@@ -176,10 +176,14 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (*domaincoupon.Red
 			return err
 		}
 
-		// 2. Comprobar idempotencia dentro del lock.
+		// 2. Comprobar idempotencia dentro del lock (nil, nil indica que no existe registro previo).
 		existing, err := s.redemptions.GetByIdempotencyKey(txCtx, in.BusinessID, key)
-		if err == nil && existing != nil {
-			if existing.CouponID != c.ID || existing.CustomerID != in.CustomerID || existing.OrderAmount != in.OrderAmount {
+		if err != nil {
+			return fmt.Errorf("lookup redemption idempotency key: %w", err)
+		}
+		if existing != nil {
+			if existing.CouponID != c.ID || existing.CustomerID != in.CustomerID ||
+				existing.OrderAmount != in.OrderAmount || existing.Currency != in.Currency {
 				return application.ErrIdempotencyConflict
 			}
 			result = existing

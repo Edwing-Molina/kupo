@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"cupones-app/internal/application"
 	"cupones-app/internal/domain/loyalty"
 	"cupones-app/internal/domain/vo"
 
@@ -111,21 +113,25 @@ func (r *LoyaltyRepo) GetByBusinessID(ctx context.Context, businessID string) (*
 	return &p, nil
 }
 
-// LockCustomer adquiere un advisory lock transaccional por (business_id, customer_id) (ADR 0002).
+// LockCustomer adquiere un advisory lock transaccional canonicalizando ambos UUIDs en SQL (ADR 0002).
 func (r *LoyaltyRepo) LockCustomer(ctx context.Context, businessID, customerID string) error {
-	const q = `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`
-	_, err := querier(ctx, r.pool).Exec(ctx, q, businessID+":"+customerID)
+	const q = `SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text, 0))`
+	_, err := querier(ctx, r.pool).Exec(ctx, q, businessID, customerID)
 	return err
 }
 
-// GetByIdempotencyKey consulta un sello previo por (business_id, idempotency_key).
+// GetByIdempotencyKey consulta un sello previo por (business_id, idempotency_key); retorna (nil, nil) si no existe.
 func (r *LoyaltyRepo) GetByIdempotencyKey(ctx context.Context, businessID, key string) (*loyalty.Stamp, error) {
 	const q = `
 		SELECT id, business_id, customer_id, granted_by_staff_id, idempotency_key,
 		       expires_at, consumed_at, reward_coupon_id, triggered_reward_coupon_id, created_at
 		FROM stamps
 		WHERE business_id = $1 AND idempotency_key = $2`
-	return scanStamp(querier(ctx, r.pool).QueryRow(ctx, q, businessID, key))
+	st, err := scanStamp(querier(ctx, r.pool).QueryRow(ctx, q, businessID, key))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return st, err
 }
 
 // CountInRange cuenta sellos otorgados en un rango UTC indexable [startUTC, endUTC).
@@ -139,7 +145,7 @@ func (r *LoyaltyRepo) CountInRange(ctx context.Context, businessID, customerID s
 	return count, err
 }
 
-// Insert inserta un nuevo sello individual.
+// Insert inserta un nuevo sello individual mapeando conflictos de idempotency_key.
 func (r *LoyaltyRepo) Insert(ctx context.Context, s *loyalty.Stamp) error {
 	const q = `
 		INSERT INTO stamps (
@@ -149,6 +155,9 @@ func (r *LoyaltyRepo) Insert(ctx context.Context, s *loyalty.Stamp) error {
 	_, err := querier(ctx, r.pool).Exec(ctx, q,
 		s.ID, s.BusinessID, s.CustomerID, s.GrantedByStaffID, s.IdempotencyKey, s.ExpiresAt, s.CreatedAt.UTC(),
 	)
+	if isUniqueViolation(err, "uq_stamps_business_idempotency") {
+		return application.ErrIdempotencyConflict
+	}
 	return err
 }
 
@@ -179,14 +188,20 @@ func (r *LoyaltyRepo) ListActive(ctx context.Context, businessID, customerID str
 	return out, rows.Err()
 }
 
-// MarkConsumed marca los sellos seleccionados como consumidos por un cupón recompensa.
-func (r *LoyaltyRepo) MarkConsumed(ctx context.Context, stampIDs []string, consumedAt time.Time, rewardCouponID string) error {
+// MarkConsumed marca los sellos seleccionados como consumidos verificando atomicidad exacta de RowsAffected.
+func (r *LoyaltyRepo) MarkConsumed(ctx context.Context, businessID string, stampIDs []string, consumedAt time.Time, rewardCouponID string) error {
 	const q = `
 		UPDATE stamps
 		SET consumed_at = $2, reward_coupon_id = $3
-		WHERE id = ANY($1::uuid[]) AND consumed_at IS NULL`
-	_, err := querier(ctx, r.pool).Exec(ctx, q, stampIDs, consumedAt.UTC(), rewardCouponID)
-	return err
+		WHERE id = ANY($1::uuid[]) AND business_id = $4 AND consumed_at IS NULL`
+	tag, err := querier(ctx, r.pool).Exec(ctx, q, stampIDs, consumedAt.UTC(), rewardCouponID, businessID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != int64(len(stampIDs)) {
+		return fmt.Errorf("expected to consume %d stamps, affected %d", len(stampIDs), tag.RowsAffected())
+	}
+	return nil
 }
 
 // SetTriggeredReward asocia el cupón emitido por la petición de un sello para replays idempotentes exactos.

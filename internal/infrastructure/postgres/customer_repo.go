@@ -34,6 +34,15 @@ func (r *CustomerRepo) Create(ctx context.Context, c *customer.Customer) error {
 	return err
 }
 
+// GetByID busca un cliente por su UUID.
+func (r *CustomerRepo) GetByID(ctx context.Context, customerID string) (*customer.Customer, error) {
+	const q = `
+		SELECT id, name, phone, COALESCE(email, ''), password_hash, qr_token::text, created_at
+		FROM customers
+		WHERE id = $1::uuid`
+	return scanCustomer(querier(ctx, r.pool).QueryRow(ctx, q, strings.TrimSpace(customerID)))
+}
+
 // GetByQRToken busca un cliente por su token QR opaco (UUID).
 func (r *CustomerRepo) GetByQRToken(ctx context.Context, qrToken string) (*customer.Customer, error) {
 	const q = `

@@ -110,7 +110,7 @@ func (s *memCouponStore) UpdateStatus(_ context.Context, businessID, couponID st
 func (s *memCouponStore) GetByIdempotencyKey(_ context.Context, businessID, key string) (*domaincoupon.Redemption, error) {
 	r, ok := s.redemptions[businessID+":"+key]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, nil
 	}
 	cp := *r
 	return &cp, nil

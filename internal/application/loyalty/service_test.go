@@ -93,7 +93,7 @@ func (s *memStore) LockCustomer(_ context.Context, _, _ string) error { return n
 func (s *memStore) GetByIdempotencyKey(_ context.Context, bizID, key string) (*domainloyalty.Stamp, error) {
 	st, ok := s.byKey[bizID+":"+key]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, nil
 	}
 	cp := *st
 	return &cp, nil
@@ -126,7 +126,7 @@ func (s *memStore) ListActive(_ context.Context, bizID, custID string, now time.
 	return out, nil
 }
 
-func (s *memStore) MarkConsumed(_ context.Context, ids []string, consumedAt time.Time, rewardCouponID string) error {
+func (s *memStore) MarkConsumed(_ context.Context, _ string, ids []string, consumedAt time.Time, rewardCouponID string) error {
 	idSet := map[string]bool{}
 	for _, id := range ids {
 		idSet[id] = true

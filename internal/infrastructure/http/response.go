@@ -1,0 +1,138 @@
+package http
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+
+	"cupones-app/internal/application"
+	appauth "cupones-app/internal/application/auth"
+	appcustomer "cupones-app/internal/application/customer"
+	domainauth "cupones-app/internal/domain/auth"
+	"cupones-app/internal/domain/business"
+	"cupones-app/internal/domain/coupon"
+	"cupones-app/internal/domain/customer"
+	"cupones-app/internal/domain/loyalty"
+	"cupones-app/internal/domain/vo"
+)
+
+const maxJSONBodyBytes = 1 << 20 // 1 MiB (ADR 0003)
+
+type errorEnvelope struct {
+	Error errorBody `json:"error"`
+}
+
+type errorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+var errBadRequest = errors.New("invalid request payload")
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return errBadRequest
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return errBadRequest
+	}
+	return nil
+}
+
+func writeError(w http.ResponseWriter, logger *slog.Logger, err error) {
+	status, code, msg := mapError(err)
+	if status == http.StatusInternalServerError && logger != nil {
+		logger.Error("unhandled server error", "err", err)
+	}
+	writeJSON(w, status, errorEnvelope{
+		Error: errorBody{
+			Code:    code,
+			Message: msg,
+		},
+	})
+}
+
+func mapError(err error) (status int, code, message string) {
+	switch {
+	case errors.Is(err, errBadRequest), errors.Is(err, application.ErrMissingIdempotencyKey):
+		return http.StatusBadRequest, "BAD_REQUEST", err.Error()
+	case errors.Is(err, domainauth.ErrUnauthorized):
+		return http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired credentials"
+	case errors.Is(err, domainauth.ErrForbidden), errors.Is(err, domainauth.ErrStaffInactive),
+		errors.Is(err, coupon.ErrCouponNotOwnedByCustomer):
+		return http.StatusForbidden, "FORBIDDEN", "forbidden"
+	case errors.Is(err, coupon.ErrCouponNotFound):
+		return http.StatusNotFound, "COUPON_NOT_FOUND", "coupon not found"
+	case errors.Is(err, customer.ErrCustomerNotFound):
+		return http.StatusNotFound, "CUSTOMER_NOT_FOUND", "customer not found"
+	case errors.Is(err, appauth.ErrStaffNotFound):
+		return http.StatusNotFound, "STAFF_NOT_FOUND", "staff user not found"
+	case errors.Is(err, loyalty.ErrLoyaltyProgramNotConfigured):
+		return http.StatusNotFound, "LOYALTY_PROGRAM_NOT_CONFIGURED", "loyalty program is not configured"
+	case errors.Is(err, coupon.ErrCouponCodeAlreadyExists):
+		return http.StatusConflict, "COUPON_CODE_ALREADY_EXISTS", "coupon code already exists"
+	case errors.Is(err, appauth.ErrEmailAlreadyExists):
+		return http.StatusConflict, "EMAIL_ALREADY_EXISTS", "email already exists"
+	case errors.Is(err, customer.ErrPhoneAlreadyExists):
+		return http.StatusConflict, "PHONE_ALREADY_EXISTS", "phone or email already exists"
+	case errors.Is(err, coupon.ErrCouponExhausted):
+		return http.StatusConflict, "COUPON_EXHAUSTED", "coupon has reached its maximum uses"
+	case errors.Is(err, coupon.ErrCouponAlreadyRedeemedByUser):
+		return http.StatusConflict, "COUPON_ALREADY_REDEEMED", "customer has already redeemed this coupon"
+	case errors.Is(err, loyalty.ErrStampDailyLimitReached):
+		return http.StatusConflict, "STAMP_DAILY_LIMIT_REACHED", "daily stamp limit reached"
+	case errors.Is(err, application.ErrIdempotencyConflict):
+		return http.StatusConflict, "IDEMPOTENCY_CONFLICT", "idempotency key reused with different payload"
+	case errors.Is(err, coupon.ErrCouponExpired):
+		return http.StatusUnprocessableEntity, "COUPON_EXPIRED", "coupon has expired"
+	case errors.Is(err, coupon.ErrCouponNotStarted):
+		return http.StatusUnprocessableEntity, "COUPON_NOT_STARTED", "coupon is not active yet"
+	case errors.Is(err, coupon.ErrCouponRevoked):
+		return http.StatusUnprocessableEntity, "COUPON_REVOKED", "coupon has been revoked"
+	case errors.Is(err, coupon.ErrCurrencyMismatch):
+		return http.StatusUnprocessableEntity, "CURRENCY_MISMATCH", "order currency does not match coupon currency"
+	case errors.Is(err, coupon.ErrMinOrderNotMet):
+		return http.StatusUnprocessableEntity, "MIN_ORDER_NOT_MET", "minimum order amount not met"
+	case isValidationError(err):
+		return http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error()
+	default:
+		return http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error"
+	}
+}
+
+func isValidationError(err error) bool {
+	return errors.Is(err, vo.ErrInvalidCurrency) ||
+		errors.Is(err, vo.ErrNegativeMoney) ||
+		errors.Is(err, vo.ErrInvalidPhone) ||
+		errors.Is(err, business.ErrInvalidBusinessID) ||
+		errors.Is(err, business.ErrInvalidBusinessName) ||
+		errors.Is(err, business.ErrInvalidTimezone) ||
+		errors.Is(err, domainauth.ErrInvalidRole) ||
+		errors.Is(err, domainauth.ErrInvalidEmail) ||
+		errors.Is(err, domainauth.ErrInvalidStaffData) ||
+		errors.Is(err, appauth.ErrWeakPassword) ||
+		errors.Is(err, appcustomer.ErrWeakPassword) ||
+		errors.Is(err, customer.ErrInvalidCustomerData) ||
+		errors.Is(err, customer.ErrInvalidQRToken) ||
+		errors.Is(err, customer.ErrInvalidEmail) ||
+		errors.Is(err, loyalty.ErrInvalidStampsGoal) ||
+		errors.Is(err, loyalty.ErrInvalidRewardConfig) ||
+		errors.Is(err, loyalty.ErrInvalidStampExpiration) ||
+		errors.Is(err, loyalty.ErrInvalidDailyLimit) ||
+		errors.Is(err, coupon.ErrInvalidCouponCode) ||
+		errors.Is(err, coupon.ErrInvalidDiscount) ||
+		errors.Is(err, coupon.ErrInvalidDateRange) ||
+		errors.Is(err, coupon.ErrInvalidMaxUses) ||
+		errors.Is(err, coupon.ErrInvalidOrderAmount)
+}

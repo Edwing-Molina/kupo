@@ -9,6 +9,7 @@ import (
 	appcoupon "cupones-app/internal/application/coupon"
 	appcustomer "cupones-app/internal/application/customer"
 	apployalty "cupones-app/internal/application/loyalty"
+	"cupones-app/internal/application/readmodels"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -19,6 +20,9 @@ var (
 	_ appauth.BusinessCreator           = (*BusinessRepo)(nil)
 	_ appauth.StaffRepository           = (*StaffRepo)(nil)
 	_ appauth.RefreshTokenRevoker       = (*RefreshTokenRepo)(nil)
+	_ appauth.StaffLookupByEmail        = (*StaffRepo)(nil)
+	_ appauth.CustomerAuthenticator     = (*CustomerRepo)(nil)
+	_ appauth.RefreshTokenStore         = (*RefreshTokenRepo)(nil)
 	_ appcustomer.Repository            = (*CustomerRepo)(nil)
 	_ appcustomer.BusinessLinker        = (*CustomerRepo)(nil)
 	_ apployalty.BusinessFinder         = (*BusinessRepo)(nil)
@@ -29,6 +33,8 @@ var (
 	_ appcoupon.Repository              = (*CouponRepo)(nil)
 	_ appcoupon.RedemptionRepository    = (*RedemptionRepo)(nil)
 	_ appcoupon.BusinessLinker          = (*CustomerRepo)(nil)
+	_ readmodels.CustomerPortalReader   = (*ReadRepo)(nil)
+	_ readmodels.BusinessSummaryReader  = (*ReadRepo)(nil)
 )
 
 func TestIsUniqueViolationAndNewPoolError(t *testing.T) {
