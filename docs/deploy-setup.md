@@ -1,6 +1,13 @@
 # Guía de Configuración de Despliegue (Cloud Run + Neon + Cloudflare Pages)
 
-Guía concisa de los **secrets** y **variables de entorno** necesarios para desplegar `cupones-app` de forma continua.
+Guía de la arquitectura de **despliegue continuo híbrido** activa en `cupones-app` en cada push/merge a `main`:
+
+| Componente | Plataforma | Disparador automático |
+| :--- | :--- | :--- |
+| **CI (Lint, Tests, Seguridad, Docker)** | GitHub Actions ([ci.yml](../.github/workflows/ci.yml)) | Pull Requests y push a `main` |
+| **Migraciones PostgreSQL (`goose`)** | GitHub Actions ([deploy.yml](../.github/workflows/deploy.yml)) | Push a `main` (o `workflow_dispatch`) |
+| **Backend Go (`Dockerfile`)** | Google Cloud Run (Cloud Build integrado) | Push a `main` |
+| **Frontend React + Proxy `/api/*`** | Cloudflare Pages (`Root directory: web`) | Push a `main` |
 
 ---
 
@@ -8,86 +15,49 @@ Guía concisa de los **secrets** y **variables de entorno** necesarios para desp
 
 Configúralos en **Settings → Secrets and variables → Actions → Repository secrets**:
 
-### Base de datos (Neon PostgreSQL)
-
-| Secret | Descripción | Formato / Ejemplo |
+| Secret | Obligatorio | Descripción |
 | :--- | :--- | :--- |
-| `DIRECT_DATABASE_URL` | Conexión **directa** (sin `-pooler`) usada por `goose` para ejecutar migraciones en `deploy.yml`. | `postgresql://user:pass@ep-xxx.us-east-2.aws.neon.tech/neondb?sslmode=require` |
-| `DATABASE_URL` | Conexión **pooled** (con `-pooler`) inyectada al servicio de Cloud Run en runtime. | `postgresql://user:pass@ep-xxx-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require` |
-
-### Autenticación en Google Cloud (elige **una** opción)
-
-**Opción A — Workload Identity Federation (recomendado, sin llaves estáticas):**
-
-| Secret | Descripción | Ejemplo |
-| :--- | :--- | :--- |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | Recurso completo del proveedor WIF en GCP. | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions` |
-| `GCP_SERVICE_ACCOUNT` | Correo de la Service Account con roles `Artifact Registry Writer`, `Cloud Run Admin` y `Service Account User`. | `github-deployer@mi-proyecto.iam.gserviceaccount.com` |
-
-**Opción B — Service Account JSON (alternativa simple):**
-
-| Secret | Descripción |
-| :--- | :--- |
-| `GCP_SA_KEY` | Contenido completo del archivo JSON de la Service Account (dejar vacíos `GCP_WORKLOAD_IDENTITY_PROVIDER` y `GCP_SERVICE_ACCOUNT`). |
-
-### Destino en Google Cloud (Artifact Registry & Cloud Run)
-
-| Secret | Descripción | Ejemplo |
-| :--- | :--- | :--- |
-| `GCP_PROJECT_ID` | ID del proyecto en Google Cloud. | `kupo-prod-123456` |
-| `GCP_REGION` | Región de Artifact Registry y Cloud Run. | `us-central1` |
-| `ARTIFACT_REGISTRY_REPO` | Nombre del repositorio Docker en Artifact Registry. | `kupo-backend` |
-| `CLOUD_RUN_SERVICE` | Nombre del servicio en Cloud Run. | `kupo-api` |
-
-### Configuración de la aplicación (inyectada a Cloud Run)
-
-| Secret | Descripción | Ejemplo |
-| :--- | :--- | :--- |
-| `JWT_SECRET` | Secreto aleatorio de al menos 32 bytes para firmar JWT HS256 (`openssl rand -base64 48`). | `<clave-aleatoria-segura>` |
-| `ALLOWED_ORIGINS` | Orígenes permitidos para CORS/CSRF separados por coma (sin `/` al final). | `https://kupo.pages.dev,https://app.tudominio.com` |
+| `DIRECT_DATABASE_URL` | **Sí** | Conexión **directa** de Neon (sin `-pooler`, con `?sslmode=require`) usada por `goose` en `deploy.yml`. |
 
 ---
 
-## 2. Variables en Google Cloud Run
+## 2. Variables en Google Cloud Run (`kupo`)
 
-El workflow [deploy.yml](.github/workflows/deploy.yml) inyecta automáticamente:
+Configúralas en **Google Cloud Console → Cloud Run → `kupo` → Edit & Deploy New Revision → Variables & Secrets**:
 
 | Variable | Valor en producción | Notas |
 | :--- | :--- | :--- |
-| `PORT` | `8080` *(inyectada por Cloud Run)* | El binario escucha `:${PORT}` automáticamente. |
+| `PORT` | `8080` *(inyectada por Cloud Run)* | No hace falta definirla manualmente; el binario escucha `:${PORT}`. |
 | `ENV` | `production` | Desactiva el permiso automático de `http://localhost:*` en CORS. |
-| `COOKIE_SECURE` | `true` | Marca cookies de sesión con `Secure` y habilita HSTS. |
+| `COOKIE_SECURE` | `true` | Marca cookies `HttpOnly` con `Secure` y habilita HSTS. |
 | `ENABLE_SWAGGER` | `false` | Mantiene `/docs` deshabilitado en producción. |
-| `DATABASE_URL` | `secrets.DATABASE_URL` | Pool `pgx/v5` con `MaxConns: 10`, `MinConns: 0`, `MaxConnIdleTime: 5m`. |
-| `JWT_SECRET` | `secrets.JWT_SECRET` | Clave de firma de sesiones. |
-| `ALLOWED_ORIGINS` | `secrets.ALLOWED_ORIGINS` | Debe incluir el dominio exacto de Cloudflare Pages. |
+| `DATABASE_URL` | URL **pooled** de Neon (`-pooler`) | Pool `pgx/v5` con `MaxConns: 10`, `MinConns: 0`, `MaxConnIdleTime: 5m`. |
+| `JWT_SECRET` | Secreto aleatorio ≥ 32 bytes | Clave de firma HS256 para sesiones. |
+| `ALLOWED_ORIGINS` | `https://kupo.pages.dev` | Sin `/` al final; acepta varios orígenes separados por coma. |
 
-- **Health check recomendado en Cloud Run:** `GET /health` (verifica conectividad con Neon y responde `200 OK` o `503 Service Unavailable`).
-- **Endurecimiento opcional:** Si prefieres almacenar `DATABASE_URL` y `JWT_SECRET` en **Google Secret Manager**, reemplaza esas dos líneas de `env_vars:` en `deploy.yml` por `secrets: |` apuntando a tus secretos de Secret Manager (`DATABASE_URL=kupo-database-url:latest`).
+- **Health check:** `GET /health` verifica conectividad con Neon y responde `200 OK` (`{"status":"ok","db":"up"}`) o `503 Service Unavailable`.
 
 ---
 
-## 3. Configuración del Frontend en Cloudflare Pages
+## 3. Configuración en Cloudflare Pages (`kupo`)
 
-Configura el proyecto en **Cloudflare Dashboard → Workers & Pages → Create → Pages**:
+Configurado en **Cloudflare Dashboard → Workers & Pages → `kupo`**:
 
 | Campo | Valor |
 | :--- | :--- |
-| **Root directory** | `web` |
+| **Production branch** | `main` |
+| **Root directory (Path)** | `web` |
 | **Build command** | `npm run build` |
 | **Build output directory** | `dist` |
 | **Node.js version** (`NODE_VERSION`) | `22` |
 
-### Variables de entorno en Cloudflare Pages
-
-Configúrala en **Settings → Environment variables** (Production y Preview):
+### Variables de runtime (**Settings → Variables and Secrets → Production**)
 
 | Variable | Valor | Descripción |
 | :--- | :--- | :--- |
-| `API_URL` | `https://<tu-servicio>-<hash>.run.app` (o tu dominio custom `https://api.tudominio.com`) | URL base del backend en Google Cloud Run (sin barra final `/`). Usada en runtime por el proxy same-origin `web/functions/api/[[path]].ts`. |
-| `VITE_API_URL` *(opcional)* | Igual que `API_URL` | Soportada como fallback por el proxy si decides definirla en su lugar. |
+| `API_URL` | `https://kupo-489055367021.us-south1.run.app` | URL de Google Cloud Run (sin `/` al final). Usada por el proxy same-origin `web/functions/api/[[path]].ts`. |
 
-> **Cómo funciona el proxy same-origin (`web/functions/api/[[path]].ts`):** Todas las peticiones del frontend a `/api/*` son reenviadas desde el edge de Cloudflare hacia Google Cloud Run conservando `Cookie`, `Set-Cookie`, `Origin`, `Sec-Fetch-Site` e `Idempotency-Key`. Así las cookies `HttpOnly` con `SameSite=Lax` funcionan de forma nativa en Chrome, Safari y móviles sin requerir dominio propio ni `SameSite=None`. Recuerda incluir la URL de Cloudflare Pages (ej. `https://cupones-app.pages.dev`) en el secret `ALLOWED_ORIGINS` de GitHub Actions / Cloud Run.
+> **Proxy same-origin (`web/functions/api/[[path]].ts`):** Reenvía `/api/*` desde Cloudflare Pages hacia Cloud Run conservando `Cookie`, múltiples `Set-Cookie`, `Origin`, `Sec-Fetch-Site` e `Idempotency-Key`, permitiendo que las cookies `HttpOnly` + `SameSite=Lax` funcionen en Chrome, Safari y móviles sin dominio personalizado.
 
 ---
 
