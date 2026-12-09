@@ -5,10 +5,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	defaultPoolMaxConns          int32 = 10
+	defaultPoolMinConns          int32 = 0
+	defaultPoolMaxConnIdleTime         = 5 * time.Minute
+	defaultPoolMaxConnLifetime         = 30 * time.Minute
+	defaultPoolHealthCheckPeriod       = 1 * time.Minute
+	defaultInitialPingTimeout          = 10 * time.Second
 )
 
 type txCtxKey struct{}
@@ -20,17 +30,37 @@ type DBTX interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// NewPool crea y verifica un pool de conexiones PostgreSQL con pgx/v5.
-func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+// NewPoolConfig construye una configuración pgxpool segura para entornos serverless (Neon + Cloud Run).
+func NewPoolConfig(databaseURL string) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse database url: %w", err)
+	}
+	cfg.MaxConns = defaultPoolMaxConns
+	cfg.MinConns = defaultPoolMinConns
+	cfg.MaxConnIdleTime = defaultPoolMaxConnIdleTime
+	cfg.MaxConnLifetime = defaultPoolMaxConnLifetime
+	cfg.HealthCheckPeriod = defaultPoolHealthCheckPeriod
+	// Modo compatible con Neon PgBouncer (transaction pooling) evitando colisiones de prepared statements.
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	return cfg, nil
+}
+
+// NewPool crea y verifica un pool de conexiones PostgreSQL con pgx/v5 y límites serverless para Neon.
+func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+	cfg, err := NewPoolConfig(databaseURL)
+	if err != nil {
+		return nil, err
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create pgx pool: %w", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
+
+	pingCtx, cancel := context.WithTimeout(ctx, defaultInitialPingTimeout)
+	defer cancel()
+
+	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}

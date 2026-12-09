@@ -1,0 +1,41 @@
+# Control de versiones y CI/CD
+.git
+.gitignore
+.github/
+
+# Configuración de agentes y documentación
+.agents/
+AGENTS.md
+README.md
+docs/
+
+# Variables de entorno y secretos locales
+.env
+.env.*
+
+# Frontend (desplegado por separado en Cloudflare Pages)
+web/
+
+# Migraciones y composición local
+migrations/
+docker-compose.yml
+
+# Linters, pruebas, cobertura y binarios locales
+.golangci.yml
+bin/
+server
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.html
+
+# Editores y sistema operativo
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

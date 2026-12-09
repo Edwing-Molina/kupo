@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"testing"
+	"time"
 
 	"cupones-app/internal/application"
 	appauth "cupones-app/internal/application/auth"
@@ -11,6 +12,7 @@ import (
 	apployalty "cupones-app/internal/application/loyalty"
 	"cupones-app/internal/application/readmodels"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -56,5 +58,16 @@ func TestIsUniqueViolationAndNewPoolError(t *testing.T) {
 
 	if _, err := NewPool(context.Background(), "://invalid-url"); err == nil {
 		t.Fatalf("expected error for invalid database URL")
+	}
+
+	cfg, err := NewPoolConfig("postgres://user:pass@ep-demo-pooler.us-east-2.aws.neon.tech/kupo?sslmode=require")
+	if err != nil {
+		t.Fatalf("NewPoolConfig unexpected error: %v", err)
+	}
+	if cfg.MaxConns != 10 || cfg.MinConns != 0 || cfg.MaxConnIdleTime != 5*time.Minute {
+		t.Fatalf("unexpected pool limits: max=%d min=%d idle=%v", cfg.MaxConns, cfg.MinConns, cfg.MaxConnIdleTime)
+	}
+	if cfg.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeExec {
+		t.Fatalf("DefaultQueryExecMode = %v, want QueryExecModeExec", cfg.ConnConfig.DefaultQueryExecMode)
 	}
 }

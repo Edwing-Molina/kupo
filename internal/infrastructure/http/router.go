@@ -2,6 +2,7 @@
 package http
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -15,10 +16,19 @@ import (
 	"cupones-app/internal/domain/clock"
 )
 
+const healthPingTimeout = 3 * time.Second
+
+// DBPinger verifica conectividad básica con la base de datos para el endpoint de salud.
+type DBPinger interface {
+	Ping(ctx context.Context) error
+}
+
 // RouterDeps agrupa todas las dependencias inyectadas al enrutador HTTP de Kupo.
 type RouterDeps struct {
+	Env            string
 	Logger         *slog.Logger
 	Clock          clock.Clock
+	DBPinger       DBPinger
 	TokenVerifier  AccessTokenVerifier
 	StaffStatus    StaffStatusFinder
 	AuthService    *appauth.Service
@@ -56,16 +66,17 @@ func NewHealthRouter() *http.ServeMux {
 	return mux
 }
 
-// NewRouter construye el árbol HTTP completo de Kupo con seguridad, RBAC, CSRF y rate limiting.
+// NewRouter construye el árbol HTTP completo de Kupo con seguridad, CORS, RBAC, CSRF y rate limiting.
 func NewRouter(d RouterDeps) http.Handler {
 	mux := NewHealthRouter()
+	mux.HandleFunc("GET /health", handleHealth(d.DBPinger, d.Logger))
 
 	if d.EnableSwagger {
 		registerSwaggerRoutes(mux)
 	}
 
 	if d.AuthService == nil {
-		return securityHeaders(d.CookieSecure)(mux)
+		return securityHeaders(d.CookieSecure)(corsMiddleware(d.AllowedOrigins, d.Env)(mux))
 	}
 
 	h := &apiHandler{
@@ -132,7 +143,11 @@ func NewRouter(d RouterDeps) http.Handler {
 	// Portal Cliente (RF11)
 	mux.Handle("GET /api/v1/customer/portal", customerOnly(http.HandlerFunc(h.handleCustomerPortal)))
 
-	return securityHeaders(d.CookieSecure)(csrfMiddleware(d.AllowedOrigins, d.Logger)(mux))
+	return securityHeaders(d.CookieSecure)(
+		corsMiddleware(d.AllowedOrigins, d.Env)(
+			csrfMiddleware(d.AllowedOrigins, d.Env, d.Logger)(mux),
+		),
+	)
 }
 
 func chain(mws ...func(http.Handler) http.Handler) func(http.Handler) http.Handler {
@@ -148,4 +163,30 @@ func handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
+}
+
+func handleHealth(pinger DBPinger, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if pinger == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"unhealthy","db":"unconfigured"}`))
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), healthPingTimeout)
+		defer cancel()
+
+		if err := pinger.Ping(ctx); err != nil {
+			if logger != nil {
+				logger.Warn("health check db ping failed", "err", err)
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"unhealthy","db":"down"}`))
+			return
+		}
+
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok","db":"up"}`))
+	}
 }

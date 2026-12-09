@@ -15,6 +15,9 @@ Aplicación web de gestión y redención de cupones desarrollada en **Go 1.23+**
 | Análisis estático / lint | `golangci-lint run` |
 | Tests con race detector y cobertura | `go test -race -cover ./...` |
 
+- **Infraestructura de producción:** Backend en Google Cloud Run (Docker distroless, puerto vía env `PORT`), PostgreSQL en Neon (usando `pgx/v5` con connection pooler), Frontend en Cloudflare Pages.
+- **Migraciones de BD:** `goose` (o `golang-migrate`) ejecutadas con conexión directa a Neon en GitHub Actions.
+
 ## 2. Mapa de Capas (Clean Architecture)
 
 ```text

@@ -1,9 +1,0 @@
-DROP TABLE IF EXISTS redemptions;
-DROP TABLE IF EXISTS stamps;
-DROP TABLE IF EXISTS coupons;
-DROP TABLE IF EXISTS loyalty_programs;
-DROP TABLE IF EXISTS refresh_tokens;
-DROP TABLE IF EXISTS business_customers;
-DROP TABLE IF EXISTS customers;
-DROP TABLE IF EXISTS staff_users;
-DROP TABLE IF EXISTS businesses;

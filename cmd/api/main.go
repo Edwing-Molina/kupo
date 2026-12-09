@@ -38,7 +38,7 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	pool, err := postgres.NewPool(ctx, cfg.DatabaseURL)
@@ -73,8 +73,10 @@ func run(logger *slog.Logger) error {
 	couponSvc := appcoupon.NewService(txMgr, couponRepo, redemptionRepo, custRepo, clk, idGen)
 
 	router := infrahttp.NewRouter(infrahttp.RouterDeps{
+		Env:            cfg.Env,
 		Logger:         logger,
 		Clock:          clk,
+		DBPinger:       pool,
 		TokenVerifier:  jwtMgr,
 		StaffStatus:    staffRepo,
 		AuthService:    authSvc,
@@ -104,7 +106,7 @@ func run(logger *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("starting http server", "addr", cfg.HTTPAddr)
+		logger.Info("starting http server", "env", cfg.Env, "addr", cfg.HTTPAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 			stop()
