@@ -232,7 +232,8 @@ $env:HTTP_ADDR = ":8080"
 $env:DATABASE_URL = "postgres://kupo:kupo_dev_password@localhost:5432/kupo?sslmode=disable"
 $env:JWT_SECRET = "change-me-to-a-32-plus-byte-random-secret-key"
 $env:COOKIE_SECURE = "false"
-$env:ALLOWED_ORIGINS = "http://localhost:5173"
+$env:ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:8080"
+$env:ENABLE_SWAGGER = "true"
 go run ./cmd/api
 ```
 
@@ -242,9 +243,17 @@ export HTTP_ADDR=":8080"
 export DATABASE_URL="postgres://kupo:kupo_dev_password@localhost:5432/kupo?sslmode=disable"
 export JWT_SECRET="change-me-to-a-32-plus-byte-random-secret-key"
 export COOKIE_SECURE="false"
-export ALLOWED_ORIGINS="http://localhost:5173"
+export ALLOWED_ORIGINS="http://localhost:5173,http://localhost:8080"
+export ENABLE_SWAGGER="true"
 go run ./cmd/api
 ```
+
+### Probar el Backend por separado con Swagger UI v5 (OpenAPI 3.1.0)
+Con `ENABLE_SWAGGER=true`, abre:
+- **Swagger UI v5:** **http://localhost:8080/docs/**
+- **Especificación OpenAPI 3.1.0:** **http://localhost:8080/docs/openapi.yaml**
+
+> **Tip de pruebas con cookies `HttpOnly`:** Swagger UI ya incluye `credentials: 'include'`. Ejecuta `POST /api/v1/auth/register/business` → `POST /api/v1/auth/login/staff` y el navegador enviará automáticamente tus cookies `kupo_access` / `kupo_refresh` en todos los endpoints de Admin, Recepción y Cliente. En producción deja `ENABLE_SWAGGER=false` (valor por defecto).
 
 ### 3. Arrancar el Frontend React (Vite)
 ```bash

@@ -29,6 +29,7 @@ type RouterDeps struct {
 	PortalReader   readmodels.CustomerPortalReader
 	SummaryReader  readmodels.BusinessSummaryReader
 	CookieSecure   bool
+	EnableSwagger  bool
 	AllowedOrigins []string
 	RateLimit      int
 	RateWindow     time.Duration
@@ -58,6 +59,10 @@ func NewHealthRouter() *http.ServeMux {
 // NewRouter construye el árbol HTTP completo de Kupo con seguridad, RBAC, CSRF y rate limiting.
 func NewRouter(d RouterDeps) http.Handler {
 	mux := NewHealthRouter()
+
+	if d.EnableSwagger {
+		registerSwaggerRoutes(mux)
+	}
 
 	if d.AuthService == nil {
 		return securityHeaders(d.CookieSecure)(mux)
