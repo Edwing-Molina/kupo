@@ -88,6 +88,15 @@ func (r *StaffRepo) GetByEmail(ctx context.Context, email string) (*domainauth.S
 	return scanStaff(querier(ctx, r.pool).QueryRow(ctx, q, strings.ToLower(strings.TrimSpace(email))))
 }
 
+// GetByIDGlobal consulta una cuenta de personal por PK para rotación de sesión (RF02).
+func (r *StaffRepo) GetByIDGlobal(ctx context.Context, staffID string) (*domainauth.StaffUser, error) {
+	const q = `
+		SELECT id, business_id, name, email, password_hash, role, status, created_at
+		FROM staff_users
+		WHERE id = $1`
+	return scanStaff(querier(ctx, r.pool).QueryRow(ctx, q, staffID))
+}
+
 // GetStatusByID consulta el estado actual de un staff por PK para RequireActiveStaff (ADR 0003).
 func (r *StaffRepo) GetStatusByID(ctx context.Context, staffID string) (domainauth.StaffStatus, error) {
 	const q = `SELECT status FROM staff_users WHERE id = $1`
@@ -178,6 +187,36 @@ type RefreshTokenRepo struct {
 // NewRefreshTokenRepo construye el repositorio de refresh tokens.
 func NewRefreshTokenRepo(pool *pgxpool.Pool) *RefreshTokenRepo {
 	return &RefreshTokenRepo{pool: pool}
+}
+
+// CreateToken implementa auth.RefreshTokenStore almacenando un refresh token hasheado.
+func (r *RefreshTokenRepo) CreateToken(ctx context.Context, t appauth.StoredRefreshToken) error {
+	return r.Create(ctx, RefreshToken{
+		ID:        t.ID,
+		UserID:    t.UserID,
+		UserType:  t.UserType,
+		TokenHash: t.TokenHash,
+		ExpiresAt: t.ExpiresAt,
+		RevokedAt: t.RevokedAt,
+		CreatedAt: t.CreatedAt,
+	})
+}
+
+// GetTokenByHash implementa auth.RefreshTokenStore buscando un refresh token por hash SHA-256.
+func (r *RefreshTokenRepo) GetTokenByHash(ctx context.Context, tokenHash string) (*appauth.StoredRefreshToken, error) {
+	t, err := r.GetByHash(ctx, tokenHash)
+	if err != nil {
+		return nil, err
+	}
+	return &appauth.StoredRefreshToken{
+		ID:        t.ID,
+		UserID:    t.UserID,
+		UserType:  t.UserType,
+		TokenHash: t.TokenHash,
+		ExpiresAt: t.ExpiresAt,
+		RevokedAt: t.RevokedAt,
+		CreatedAt: t.CreatedAt,
+	}, nil
 }
 
 // Create almacena un refresh token hasheado (SHA-256).

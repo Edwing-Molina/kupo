@@ -92,6 +92,11 @@ func (m *JWTManager) NewRefreshToken() (raw string, hashHex string, err error) {
 	return raw, HashRefreshToken(raw), nil
 }
 
+// HashToken implementa auth.TokenSigner delegando en HashRefreshToken.
+func (m *JWTManager) HashToken(raw string) string {
+	return HashRefreshToken(raw)
+}
+
 // HashRefreshToken calcula el digest SHA-256 en hexadecimal de un refresh token opaco.
 func HashRefreshToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))

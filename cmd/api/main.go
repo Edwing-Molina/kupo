@@ -1,9 +1,10 @@
-// Command api inicia el servidor HTTP principal de Kupo.
+// Command api inicia el servidor HTTP principal de Kupo (composition root con DI manual).
 package main
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -12,7 +13,15 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	appauth "cupones-app/internal/application/auth"
+	appcoupon "cupones-app/internal/application/coupon"
+	appcustomer "cupones-app/internal/application/customer"
+	apployalty "cupones-app/internal/application/loyalty"
+	infraclock "cupones-app/internal/infrastructure/clock"
+	"cupones-app/internal/infrastructure/config"
 	infrahttp "cupones-app/internal/infrastructure/http"
+	"cupones-app/internal/infrastructure/postgres"
+	"cupones-app/internal/infrastructure/security"
 )
 
 func main() {
@@ -24,27 +33,75 @@ func main() {
 }
 
 func run(logger *slog.Logger) error {
-	addr := os.Getenv("HTTP_ADDR")
-	if addr == "" {
-		addr = ":8080"
+	cfg, err := config.LoadFromEnv(os.LookupEnv)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := postgres.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("connect postgres: %w", err)
+	}
+	defer pool.Close()
+
+	jwtMgr, err := security.NewJWTManager(cfg.JWTSecret)
+	if err != nil {
+		return fmt.Errorf("init jwt manager: %w", err)
+	}
+	hasher := security.NewArgon2Hasher()
+	clk := infraclock.SystemClock{}
+	idGen := infraclock.UUIDGenerator{}
+	tokGen := infraclock.CryptoTokenGenerator{}
+
+	txMgr := postgres.NewTxManager(pool)
+	bizRepo := postgres.NewBusinessRepo(pool)
+	staffRepo := postgres.NewStaffRepo(pool)
+	refreshRepo := postgres.NewRefreshTokenRepo(pool)
+	custRepo := postgres.NewCustomerRepo(pool)
+	loyaltyRepo := postgres.NewLoyaltyRepo(pool)
+	couponRepo := postgres.NewCouponRepo(pool)
+	redemptionRepo := postgres.NewRedemptionRepo(pool)
+	readRepo := postgres.NewReadRepo(pool)
+
+	authSvc := appauth.NewService(txMgr, bizRepo, staffRepo, refreshRepo, hasher, clk, idGen)
+	sessionSvc := appauth.NewSessionService(txMgr, staffRepo, custRepo, refreshRepo, hasher, jwtMgr, clk, idGen, security.RefreshTokenTTL)
+	customerSvc := appcustomer.NewService(txMgr, custRepo, custRepo, hasher, clk, idGen)
+	loyaltySvc := apployalty.NewService(txMgr, bizRepo, loyaltyRepo, loyaltyRepo, couponRepo, custRepo, clk, idGen, tokGen)
+	couponSvc := appcoupon.NewService(txMgr, couponRepo, redemptionRepo, custRepo, clk, idGen)
+
+	router := infrahttp.NewRouter(infrahttp.RouterDeps{
+		Logger:         logger,
+		Clock:          clk,
+		TokenVerifier:  jwtMgr,
+		StaffStatus:    staffRepo,
+		AuthService:    authSvc,
+		SessionService: sessionSvc,
+		CustomerSvc:    customerSvc,
+		LoyaltySvc:     loyaltySvc,
+		CouponSvc:      couponSvc,
+		PortalReader:   readRepo,
+		SummaryReader:  readRepo,
+		CookieSecure:   cfg.CookieSecure,
+		AllowedOrigins: cfg.AllowedOrigins,
+	})
+
 	srv := &http.Server{
-		Addr:              addr,
-		Handler:           infrahttp.NewRouter(),
+		Addr:              cfg.HTTPAddr,
+		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
+	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("starting http server", "addr", addr)
+		logger.Info("starting http server", "addr", cfg.HTTPAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("http server failed", "err", err)
+			errCh <- err
 			stop()
 		}
 	}()
@@ -55,5 +112,14 @@ func run(logger *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	return srv.Shutdown(shutdownCtx)
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+
+	select {
+	case err := <-errCh:
+		return err
+	default:
+		return nil
+	}
 }
