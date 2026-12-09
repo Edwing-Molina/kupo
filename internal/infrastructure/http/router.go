@@ -1,3 +1,4 @@
+// Package http implementa los adaptadores de transporte HTTP de Kupo sobre net/http.
 package http
 
 import "net/http"
