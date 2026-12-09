@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, Clock, Store } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
+import { CurrencySelect } from '../components/CurrencySelect';
 import { PasswordInput } from '../components/PasswordInput';
 
 const detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Merida';
@@ -23,16 +24,6 @@ const FRIENDLY_TIMEZONES = [
   { value: 'America/New_York', label: 'Nueva York / Este EE. UU.' },
   { value: 'America/Los_Angeles', label: 'Los Ángeles / Pacífico EE. UU.' },
   { value: 'Europe/Madrid', label: 'Madrid / España' },
-];
-
-const CURRENCY_OPTIONS = [
-  { code: 'MXN', label: 'MXN — Peso mexicano ($)' },
-  { code: 'USD', label: 'USD — Dólar estadounidense ($)' },
-  { code: 'COP', label: 'COP — Peso colombiano ($)' },
-  { code: 'ARS', label: 'ARS — Peso argentino ($)' },
-  { code: 'CLP', label: 'CLP — Peso chileno ($)' },
-  { code: 'PEN', label: 'PEN — Sol peruano (S/)' },
-  { code: 'EUR', label: 'EUR — Euro (€)' },
 ];
 
 export function RegisterBusinessPage() {
@@ -123,23 +114,12 @@ export function RegisterBusinessPage() {
               />
             </div>
 
-            <div>
-              <label htmlFor="biz-currency" className="mb-1.5 block text-sm font-medium text-slate-700">
-                Moneda principal
-              </label>
-              <select
-                id="biz-currency"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm cursor-pointer"
-              >
-                {CURRENCY_OPTIONS.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <CurrencySelect
+              id="biz-currency"
+              label="Moneda principal"
+              value={currency}
+              onChange={setCurrency}
+            />
 
             <div>
               <label htmlFor="admin-name" className="mb-1.5 block text-sm font-medium text-slate-700">

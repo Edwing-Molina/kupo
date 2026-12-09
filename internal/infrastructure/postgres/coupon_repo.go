@@ -66,6 +66,33 @@ func (r *CouponRepo) GetByID(ctx context.Context, businessID, couponID string) (
 	return r.GetByCodeOrID(ctx, businessID, couponID, "")
 }
 
+// ListByBusiness devuelve los cupones del negocio ordenados por fecha de creación descendente.
+func (r *CouponRepo) ListByBusiness(ctx context.Context, businessID string) ([]*coupon.Coupon, error) {
+	const q = `
+		SELECT id, business_id, COALESCE(customer_id::text, ''), code, is_public, discount_type,
+		       discount_value, currency, reward_title, min_order_amount, max_discount_amount,
+		       max_uses, used_count, starts_at, expires_at, status, created_at
+		FROM coupons
+		WHERE business_id = $1
+		ORDER BY created_at DESC
+		LIMIT 100`
+	rows, err := querier(ctx, r.pool).Query(ctx, q, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []*coupon.Coupon
+	for rows.Next() {
+		c, err := scanCoupon(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // GetByCodeOrID busca un cupón por ID o por código normalizado dentro del negocio.
 func (r *CouponRepo) GetByCodeOrID(ctx context.Context, businessID, couponID, code string) (*coupon.Coupon, error) {
 	return r.findCoupon(ctx, businessID, couponID, code, false)

@@ -101,6 +101,24 @@ export interface StaffMember {
   created_at?: string;
 }
 
+export interface AdminCouponItem {
+  id: string;
+  code: string;
+  is_public: boolean;
+  is_personal: boolean;
+  discount_type: 'PERCENTAGE' | 'FIXED_AMOUNT' | 'FREE_REWARD';
+  discount_value: number;
+  currency: string;
+  reward_title: string;
+  min_order_amount: number;
+  max_discount_amount?: number | null;
+  max_uses: number;
+  used_count: number;
+  status: 'ACTIVE' | 'REVOKED';
+  starts_at: string;
+  expires_at: string;
+}
+
 export interface LookedUpCustomer {
   id: string;
   name: string;

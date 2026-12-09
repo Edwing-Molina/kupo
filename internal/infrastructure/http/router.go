@@ -117,6 +117,7 @@ func NewRouter(d RouterDeps) http.Handler {
 	mux.Handle("GET /api/v1/admin/staff", adminOnly(http.HandlerFunc(h.handleListStaff)))
 	mux.Handle("PATCH /api/v1/admin/staff/{id}/status", adminOnly(http.HandlerFunc(h.handleSetReceptionStatus)))
 	mux.Handle("PUT /api/v1/admin/loyalty-program", adminOnly(http.HandlerFunc(h.handleConfigureLoyalty)))
+	mux.Handle("GET /api/v1/admin/coupons", adminOnly(http.HandlerFunc(h.handleListCoupons)))
 	mux.Handle("POST /api/v1/admin/coupons", adminOnly(http.HandlerFunc(h.handleCreateCoupon)))
 	mux.Handle("POST /api/v1/admin/coupons/{code}/revoke", adminOnly(http.HandlerFunc(h.handleRevokeCoupon)))
 	mux.Handle("GET /api/v1/admin/summary", adminOnly(http.HandlerFunc(h.handleBusinessSummary)))

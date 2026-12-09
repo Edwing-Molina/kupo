@@ -291,6 +291,13 @@ paths:
           description: Configuración inválida
 
   /api/v1/admin/coupons:
+    get:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Listar cupones del negocio (RF07, RF10)
+      responses:
+        "200":
+          description: Lista de cupones del negocio ordenados por creación descendente
     post:
       tags: [Admin]
       security: [{ cookieAuth: [] }]

@@ -11,6 +11,7 @@ import {
 import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/money';
 import { buildE164Phone, PhoneInput } from '../components/PhoneInput';
+import { CurrencySelect } from '../components/CurrencySelect';
 import { PasswordInput } from '../components/PasswordInput';
 import { QRScanner } from '../components/QRScanner';
 
@@ -36,6 +37,7 @@ export function ReceptionPage() {
   const [stampBusy, setStampBusy] = useState(false);
   const [stampResult, setStampResult] = useState<StampGrantResponse | null>(null);
   const [stampError, setStampError] = useState<string | null>(null);
+  const [stampDailyLimitHit, setStampDailyLimitHit] = useState(false);
 
   // Validar y Redimir cupón
   const redeemKeyRef = useRef<string | null>(null);
@@ -52,6 +54,7 @@ export function ReceptionPage() {
     redeemKeyRef.current = null;
     setStampResult(null);
     setStampError(null);
+    setStampDailyLimitHit(false);
     setPreview(null);
     setRedemption(null);
     setCouponError(null);
@@ -132,6 +135,9 @@ export function ReceptionPage() {
     } catch (err) {
       if (err instanceof ApiError) {
         setStampError(friendlyErrorMessage(err));
+        if (err.code === 'STAMP_DAILY_LIMIT_REACHED') {
+          setStampDailyLimitHit(true);
+        }
         if (err.status >= 400 && err.status < 500) {
           stampKeyRef.current = null;
         }
@@ -348,12 +354,30 @@ export function ReceptionPage() {
             </div>
             <button
               type="button"
-              disabled={stampBusy}
+              disabled={stampBusy || stampResult !== null || stampDailyLimitHit}
               onClick={handleGrantStamp}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              className={`inline-flex min-h-[48px] items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold shadow-xs transition-colors ${
+                stampResult !== null || stampDailyLimitHit
+                  ? 'cursor-not-allowed bg-slate-200 text-slate-600'
+                  : 'cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50'
+              }`}
             >
-              <Stamp className="h-5 w-5" />
-              {stampBusy ? 'Registrando sello...' : '+1 Sello de Visita'}
+              {stampResult !== null ? (
+                <>
+                  <CheckCircle2 className="h-5 w-5 text-emerald-700" />
+                  <span>Sello ya registrado</span>
+                </>
+              ) : stampDailyLimitHit ? (
+                <>
+                  <Stamp className="h-5 w-5 text-slate-500" />
+                  <span>Límite diario alcanzado</span>
+                </>
+              ) : (
+                <>
+                  <Stamp className="h-5 w-5" />
+                  <span>{stampBusy ? 'Registrando sello...' : '+1 Sello de Visita'}</span>
+                </>
+              )}
             </button>
           </div>
 
@@ -433,19 +457,13 @@ export function ReceptionPage() {
                 />
               </div>
 
-              <div>
-                <label htmlFor="rec-cpn-curr" className="mb-1 block text-xs font-medium text-slate-700">
-                  Moneda
-                </label>
-                <input
-                  id="rec-cpn-curr"
-                  value={currency}
-                  maxLength={3}
-                  onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                  placeholder="MXN"
-                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm uppercase"
-                />
-              </div>
+              <CurrencySelect
+                id="rec-cpn-curr"
+                label="Moneda"
+                value={currency}
+                onChange={setCurrency}
+                compact
+              />
 
               <button
                 type="submit"

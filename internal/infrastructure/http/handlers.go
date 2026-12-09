@@ -530,6 +530,36 @@ func (h *apiHandler) handleCreateCoupon(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func (h *apiHandler) handleListCoupons(w http.ResponseWriter, r *http.Request) {
+	claims, _ := claimsFromContext(r.Context())
+	list, err := h.couponSvc.List(r.Context(), claims.BusinessID)
+	if err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+	items := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		items = append(items, map[string]any{
+			"id":                  c.ID,
+			"code":                c.Code,
+			"is_public":           c.IsPublic,
+			"is_personal":         c.CustomerID != "",
+			"discount_type":       c.DiscountType,
+			"discount_value":      c.DiscountValue,
+			"currency":            c.Currency,
+			"reward_title":        c.RewardTitle,
+			"min_order_amount":    c.MinOrderAmount,
+			"max_discount_amount": c.MaxDiscountAmount,
+			"max_uses":            c.MaxUses,
+			"used_count":          c.UsedCount,
+			"status":              c.Status,
+			"starts_at":           c.StartsAt.Format(time.RFC3339),
+			"expires_at":          c.ExpiresAt.Format(time.RFC3339),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (h *apiHandler) handleValidateCoupon(w http.ResponseWriter, r *http.Request) {
 	claims, _ := claimsFromContext(r.Context())
 	var req struct {
