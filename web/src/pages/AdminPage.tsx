@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Ban, BarChart3, Stamp, Ticket, Users } from 'lucide-react';
 import {
-  ApiError,
   apiRequest,
   type BusinessSummaryResponse,
   type StaffMember,
 } from '../lib/api';
+import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/money';
 
 type Tab = 'summary' | 'loyalty' | 'coupons' | 'staff';
@@ -57,7 +57,7 @@ export function AdminPage() {
       const data = await apiRequest<BusinessSummaryResponse>(`/api/v1/admin/summary?${qs.toString()}`);
       setSummary(data);
     } catch (err) {
-      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'Error cargando resumen.' });
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No pudimos cargar el resumen de tu negocio.') });
     }
   }, [offset, filterCode]);
 
@@ -66,7 +66,7 @@ export function AdminPage() {
       const data = await apiRequest<{ items: StaffMember[] }>('/api/v1/admin/staff');
       setStaffList(data.items);
     } catch (err) {
-      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'Error cargando equipo.' });
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No pudimos cargar el equipo de recepción.') });
     }
   }, []);
 
@@ -105,7 +105,7 @@ export function AdminPage() {
       });
       setFeedback({ kind: 'ok', text: 'Programa de sellos guardado correctamente.' });
     } catch (err) {
-      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'No se pudo guardar el programa.' });
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo guardar el programa de sellos.') });
     }
   };
 
@@ -159,7 +159,7 @@ export function AdminPage() {
       setFeedback({ kind: 'ok', text: `Cupón ${cpnCode.toUpperCase()} creado.` });
       setCpnCode('');
     } catch (err) {
-      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'No se pudo crear el cupón.' });
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo crear el cupón.') });
     }
   };
 
@@ -173,7 +173,7 @@ export function AdminPage() {
       setFeedback({ kind: 'ok', text: `Cupón ${revokeCode.toUpperCase()} revocado.` });
       setRevokeCode('');
     } catch (err) {
-      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'No se pudo revocar el cupón.' });
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo revocar el cupón.') });
     }
   };
 
@@ -191,7 +191,7 @@ export function AdminPage() {
       setStaffPassword('');
       void loadStaff();
     } catch (err) {
-      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'Error creando cuenta.' });
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo crear la cuenta de Recepción.') });
     }
   };
 
@@ -205,7 +205,7 @@ export function AdminPage() {
       setFeedback({ kind: 'ok', text: `Estado de ${member.name} actualizado.` });
       void loadStaff();
     } catch (err) {
-      setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'No se pudo actualizar estado.' });
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo actualizar el estado de la cuenta.') });
     }
   };
 

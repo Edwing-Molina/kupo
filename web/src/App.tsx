@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, homePathForRole, useAuth } from './context/AuthContext';
 import type { Role } from './lib/api';
 import { Navbar } from './components/Navbar';
+import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterBusinessPage } from './pages/RegisterBusinessPage';
 import { RegisterCustomerPage } from './pages/RegisterCustomerPage';
@@ -29,19 +30,12 @@ function RequireRole({ allowed, children }: { allowed: Role[]; children: ReactNo
   );
 }
 
-function RootRedirect() {
-  const { session, loading } = useAuth();
-  if (loading) return null;
-  if (!session) return <Navigate to="/login" replace />;
-  return <Navigate to={homePathForRole(session.role)} replace />;
-}
-
 export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<RootRedirect />} />
+          <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register/business" element={<RegisterBusinessPage />} />
           <Route path="/register/customer" element={<RegisterCustomerPage />} />

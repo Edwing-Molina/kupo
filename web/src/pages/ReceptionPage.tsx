@@ -8,11 +8,14 @@ import {
   type LookedUpCustomer,
   type StampGrantResponse,
 } from '../lib/api';
+import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/money';
+import { buildE164Phone, PhoneInput } from '../components/PhoneInput';
 import { QRScanner } from '../components/QRScanner';
 
 export function ReceptionPage() {
-  const [phoneQuery, setPhoneQuery] = useState('+52');
+  const [searchDial, setSearchDial] = useState('+52');
+  const [searchLocalPhone, setSearchLocalPhone] = useState('');
   const [customer, setCustomer] = useState<LookedUpCustomer | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
@@ -20,7 +23,8 @@ export function ReceptionPage() {
   // Registro rápido de cliente en mostrador
   const [showRegister, setShowRegister] = useState(false);
   const [regName, setRegName] = useState('');
-  const [regPhone, setRegPhone] = useState('+52');
+  const [regDial, setRegDial] = useState('+52');
+  const [regLocalPhone, setRegLocalPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regError, setRegError] = useState<string | null>(null);
@@ -64,7 +68,7 @@ export function ReceptionPage() {
       setCustomer(found);
     } catch (err) {
       setCustomer(null);
-      setLookupError(err instanceof ApiError ? err.message : 'No se encontró al cliente.');
+      setLookupError(friendlyErrorMessage(err, 'No encontramos a ningún cliente con esos datos.'));
     } finally {
       setSearching(false);
     }
@@ -72,27 +76,38 @@ export function ReceptionPage() {
 
   const handlePhoneSearch = (e: FormEvent) => {
     e.preventDefault();
-    void lookupCustomer({ phone: phoneQuery });
+    const fullPhone = buildE164Phone(searchDial, searchLocalPhone);
+    if (!fullPhone || searchLocalPhone.replace(/\D/g, '').length < 7) {
+      setLookupError('Ingresa el número de teléfono del cliente (sin lada) para buscarlo.');
+      return;
+    }
+    void lookupCustomer({ phone: fullPhone });
   };
 
   const handleRegisterCustomer = async (e: FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    const fullPhone = buildE164Phone(regDial, regLocalPhone);
+    if (!fullPhone || regLocalPhone.replace(/\D/g, '').length < 7) {
+      setRegError('Ingresa un número de teléfono válido.');
+      return;
+    }
+
     setRegBusy(true);
     try {
       const created = await apiRequest<LookedUpCustomer>('/api/v1/reception/customers', {
         method: 'POST',
-        body: { name: regName, phone: regPhone, email: regEmail, password: regPassword },
+        body: { name: regName, phone: fullPhone, email: regEmail, password: regPassword },
       });
       setCustomer(created);
       resetCustomerActions();
       setShowRegister(false);
       setRegName('');
-      setRegPhone('+52');
+      setRegLocalPhone('');
       setRegEmail('');
       setRegPassword('');
     } catch (err) {
-      setRegError(err instanceof ApiError ? err.message : 'Error al registrar cliente.');
+      setRegError(friendlyErrorMessage(err, 'No se pudo registrar al cliente.'));
     } finally {
       setRegBusy(false);
     }
@@ -112,15 +127,15 @@ export function ReceptionPage() {
         body: { customer_id: customer.id },
       });
       setStampResult(res);
-      stampKeyRef.current = null; // Nueva intención generará nuevo UUID
+      stampKeyRef.current = null;
     } catch (err) {
       if (err instanceof ApiError) {
-        setStampError(err.message);
+        setStampError(friendlyErrorMessage(err));
         if (err.status >= 400 && err.status < 500) {
           stampKeyRef.current = null;
         }
       } else {
-        setStampError('Error de red. Puedes reintentar de forma segura sin duplicar sellos.');
+        setStampError('Error de conexión. Puedes reintentar de forma segura sin duplicar sellos.');
       }
     } finally {
       setStampBusy(false);
@@ -142,7 +157,7 @@ export function ReceptionPage() {
 
     const orderCents = parseOrderCentsOptional();
     if (orderCents === null) {
-      setCouponError('Ingresa un monto válido (ej. 150 o 150.50).');
+      setCouponError('Ingresa un monto de compra válido (ejemplo: 150 o 150.50).');
       return;
     }
 
@@ -159,7 +174,7 @@ export function ReceptionPage() {
       });
       setPreview(res);
     } catch (err) {
-      setCouponError(err instanceof ApiError ? err.message : 'Cupón no válido.');
+      setCouponError(friendlyErrorMessage(err, 'El cupón no se puede aplicar a esta compra.'));
     } finally {
       setCouponBusy(false);
     }
@@ -194,12 +209,12 @@ export function ReceptionPage() {
       redeemKeyRef.current = null;
     } catch (err) {
       if (err instanceof ApiError) {
-        setCouponError(err.message);
+        setCouponError(friendlyErrorMessage(err));
         if (err.status >= 400 && err.status < 500) {
           redeemKeyRef.current = null;
         }
       } else {
-        setCouponError('Error de red. Puedes reintentar sin riesgo de doble redención.');
+        setCouponError('Error de conexión. Puedes reintentar sin riesgo de doble redención.');
       }
     } finally {
       setCouponBusy(false);
@@ -211,12 +226,12 @@ export function ReceptionPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Panel de Recepción</h1>
-          <p className="text-sm text-slate-500">Escanea el QR del cliente o búscalo por teléfono para sellos y canjes</p>
+          <p className="text-sm text-slate-500">Escanea el QR del cliente o búscalo por su celular para sellos y canjes</p>
         </div>
         <button
           type="button"
           onClick={() => setShowRegister((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 cursor-pointer"
         >
           <UserPlus className="h-4 w-4" />
           {showRegister ? 'Cerrar alta' : 'Alta rápida cliente'}
@@ -225,45 +240,71 @@ export function ReceptionPage() {
 
       {/* Alta rápida de cliente en mostrador (RF04) */}
       {showRegister && (
-        <section className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5">
-          <h2 className="mb-3 font-bold text-slate-900">Registrar cliente en mostrador</h2>
-          {regError && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{regError}</p>}
-          <form onSubmit={handleRegisterCustomer} className="grid gap-3 sm:grid-cols-2">
-            <input
-              required
-              placeholder="Nombre completo"
-              value={regName}
-              onChange={(e) => setRegName(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
+        <section className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5 space-y-4">
+          <h2 className="font-bold text-slate-900">Registrar cliente nuevo en mostrador</h2>
+          {regError && (
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
+              {regError}
+            </div>
+          )}
+          <form onSubmit={handleRegisterCustomer} className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="rec-reg-name" className="mb-1.5 block text-sm font-medium text-slate-700">
+                Nombre del cliente
+              </label>
+              <input
+                id="rec-reg-name"
+                required
+                placeholder="Ej. María López"
+                value={regName}
+                onChange={(e) => setRegName(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm"
+              />
+            </div>
+
+            <PhoneInput
+              label="Teléfono del cliente"
+              countryCode={regDial}
+              localNumber={regLocalPhone}
+              onCountryChange={setRegDial}
+              onLocalNumberChange={setRegLocalPhone}
             />
-            <input
-              required
-              placeholder="Teléfono E.164 (+529991234567)"
-              value={regPhone}
-              onChange={(e) => setRegPhone(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
-            />
-            <input
-              type="email"
-              placeholder="Correo (opcional)"
-              value={regEmail}
-              onChange={(e) => setRegEmail(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
-            />
-            <input
-              type="password"
-              required
-              minLength={8}
-              maxLength={128}
-              placeholder="Contraseña inicial (mín. 8)"
-              value={regPassword}
-              onChange={(e) => setRegPassword(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
-            />
+
+            <div>
+              <label htmlFor="rec-reg-email" className="mb-1.5 block text-sm font-medium text-slate-700">
+                Correo <span className="font-normal text-slate-400">(opcional)</span>
+              </label>
+              <input
+                id="rec-reg-email"
+                type="email"
+                placeholder="maria@correo.com"
+                value={regEmail}
+                onChange={(e) => setRegEmail(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="rec-reg-pw" className="mb-1.5 block text-sm font-medium text-slate-700">
+                Contraseña inicial (mín. 8 caracteres)
+              </label>
+              <input
+                id="rec-reg-pw"
+                type="password"
+                required
+                minLength={8}
+                maxLength={128}
+                placeholder="Para acceder a su tarjeta QR"
+                value={regPassword}
+                onChange={(e) => setRegPassword(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm"
+              />
+            </div>
+
             <button
               type="submit"
               disabled={regBusy}
-              className="sm:col-span-2 rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+              className="sm:col-span-2 min-h-[46px] rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
             >
               {regBusy ? 'Registrando...' : 'Registrar y seleccionar cliente'}
             </button>
@@ -271,34 +312,34 @@ export function ReceptionPage() {
         </section>
       )}
 
-      {/* Identificación del Cliente: QR + Fallback Teléfono */}
-      <section className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:grid-cols-2">
+      {/* Identificación del Cliente: QR + Fallback Teléfono con Picker de Lada */}
+      <section className="grid gap-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:grid-cols-2">
         <QRScanner onScan={(qr) => void lookupCustomer({ qr })} />
 
-        <div className="flex flex-col justify-between border-t border-slate-100 pt-4 md:border-l md:border-t-0 md:pl-5 md:pt-0">
+        <div className="flex flex-col justify-between border-t border-slate-100 pt-4 md:border-l md:border-t-0 md:pl-6 md:pt-0">
           <form onSubmit={handlePhoneSearch} className="space-y-3">
-            <label className="block text-sm font-medium text-slate-700">O buscar por teléfono (E.164)</label>
-            <div className="flex gap-2">
-              <input
-                required
-                value={phoneQuery}
-                onChange={(e) => setPhoneQuery(e.target.value)}
-                placeholder="+529991234567"
-                className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                disabled={searching}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-              >
-                <Search className="h-4 w-4" />
-                Buscar
-              </button>
-            </div>
+            <PhoneInput
+              label="O buscar por número de celular"
+              helperText="Selecciona el país y escribe solo los dígitos locales."
+              countryCode={searchDial}
+              localNumber={searchLocalPhone}
+              onCountryChange={setSearchDial}
+              onLocalNumberChange={setSearchLocalPhone}
+            />
+            <button
+              type="submit"
+              disabled={searching}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+            >
+              <Search className="h-4 w-4" />
+              {searching ? 'Buscando...' : 'Buscar cliente'}
+            </button>
           </form>
 
           {lookupError && (
-            <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{lookupError}</p>
+            <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
+              {lookupError}
+            </div>
           )}
         </div>
       </section>
@@ -316,7 +357,7 @@ export function ReceptionPage() {
               type="button"
               disabled={stampBusy}
               onClick={handleGrantStamp}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
             >
               <Stamp className="h-5 w-5" />
               {stampBusy ? 'Registrando sello...' : '+1 Sello de Visita'}
@@ -324,20 +365,22 @@ export function ReceptionPage() {
           </div>
 
           {stampError && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{stampError}</div>
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              {stampError}
+            </div>
           )}
 
           {stampResult && (
             <div className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-xs space-y-2">
-              <div className="flex items-center gap-2 text-emerald-700 font-bold">
+              <div className="flex items-center gap-2 font-bold text-emerald-700">
                 <CheckCircle2 className="h-5 w-5" />
                 <span>Sello registrado ({stampResult.active_stamps} / {stampResult.stamps_goal})</span>
               </div>
               {stampResult.reward_coupon && (
-                <div className="mt-3 flex items-center gap-3 rounded-xl bg-amber-50 border border-amber-200 p-4 text-amber-900">
+                <div className="mt-3 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
                   <Gift className="h-6 w-6 shrink-0 text-amber-600" />
                   <div>
-                    <p className="font-bold">¡Meta alcanzada! Cupón de lealtad emitido</p>
+                    <p className="font-bold">¡Meta alcanzada! Cupón premio emitido</p>
                     <p className="text-sm">
                       Código: <span className="font-mono font-bold">{stampResult.reward_coupon.code}</span>
                       {stampResult.reward_coupon.reward_title && ` · ${stampResult.reward_coupon.reward_title}`}
@@ -356,45 +399,67 @@ export function ReceptionPage() {
             </h3>
 
             {couponError && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
                 {couponError}
               </div>
             )}
 
             <form onSubmit={handleValidateCoupon} className="grid gap-3 sm:grid-cols-4">
-              <input
-                required
-                value={couponCode}
-                onChange={(e) => {
-                  setCouponCode(e.target.value.toUpperCase());
-                  setPreview(null);
-                  redeemKeyRef.current = null;
-                }}
-                placeholder="Código (ej. VERANO20)"
-                className="sm:col-span-2 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
-              />
-              <input
-                value={orderAmountRaw}
-                onChange={(e) => {
-                  setOrderAmountRaw(e.target.value);
-                  setPreview(null);
-                }}
-                placeholder="Monto (ej. 250.00)"
-                className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
-              <input
-                value={currency}
-                maxLength={3}
-                onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                placeholder="MXN"
-                className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm uppercase"
-              />
+              <div className="sm:col-span-2">
+                <label htmlFor="rec-cpn-code" className="mb-1 block text-xs font-medium text-slate-700">
+                  Código del cupón
+                </label>
+                <input
+                  id="rec-cpn-code"
+                  required
+                  value={couponCode}
+                  onChange={(e) => {
+                    setCouponCode(e.target.value.toUpperCase());
+                    setPreview(null);
+                    redeemKeyRef.current = null;
+                  }}
+                  placeholder="Ej. VERANO20"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono uppercase"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="rec-cpn-amount" className="mb-1 block text-xs font-medium text-slate-700">
+                  Monto de compra
+                </label>
+                <input
+                  id="rec-cpn-amount"
+                  inputMode="decimal"
+                  value={orderAmountRaw}
+                  onChange={(e) => {
+                    setOrderAmountRaw(e.target.value);
+                    setPreview(null);
+                  }}
+                  placeholder="Ej. 250.00"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="rec-cpn-curr" className="mb-1 block text-xs font-medium text-slate-700">
+                  Moneda
+                </label>
+                <input
+                  id="rec-cpn-curr"
+                  value={currency}
+                  maxLength={3}
+                  onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                  placeholder="MXN"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm uppercase"
+                />
+              </div>
+
               <button
                 type="submit"
                 disabled={couponBusy}
-                className="sm:col-span-4 rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                className="sm:col-span-4 min-h-[46px] rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
               >
-                {couponBusy ? 'Validando...' : 'Validar cupón (Preview sin consumir)'}
+                {couponBusy ? 'Validando...' : 'Validar cupón (ver descuento antes de canjear)'}
               </button>
             </form>
 
@@ -423,7 +488,7 @@ export function ReceptionPage() {
                   type="button"
                   disabled={couponBusy}
                   onClick={handleRedeemCoupon}
-                  className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                  className="min-h-[46px] w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
                 >
                   {couponBusy ? 'Confirmando redención...' : 'Confirmar Redención Física'}
                 </button>
@@ -432,11 +497,14 @@ export function ReceptionPage() {
 
             {redemption && (
               <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900 space-y-1">
-                <p className="font-bold flex items-center gap-1.5">
+                <p className="flex items-center gap-1.5 font-bold">
                   <CheckCircle2 className="h-5 w-5 text-emerald-600" />
                   Redención confirmada exitosamente
                 </p>
-                <p>Descuento aplicado: {formatCents(redemption.discount_amount, redemption.currency)} · Total: {formatCents(redemption.final_amount, redemption.currency)}</p>
+                <p>
+                  Descuento aplicado: {formatCents(redemption.discount_amount, redemption.currency)} · Total:{' '}
+                  {formatCents(redemption.final_amount, redemption.currency)}
+                </p>
                 <p className="text-xs text-emerald-700">Fecha: {formatDateTimeLocal(redemption.redeemed_at)}</p>
               </div>
             )}
