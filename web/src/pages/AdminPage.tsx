@@ -7,6 +7,7 @@ import {
 } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/money';
+import { PasswordInput } from '../components/PasswordInput';
 
 type Tab = 'summary' | 'loyalty' | 'coupons' | 'staff';
 
@@ -511,9 +512,22 @@ export function AdminPage() {
         <div className="grid gap-6 lg:grid-cols-3">
           <form onSubmit={handleCreateStaff} className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
             <h2 className="text-lg font-bold text-slate-900">Nueva cuenta de Recepción</h2>
-            <input required placeholder="Nombre" value={staffName} onChange={(e) => setStaffName(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
-            <input type="email" required placeholder="Correo" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
-            <input type="password" required minLength={8} maxLength={128} placeholder="Contraseña (mín. 8)" value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+            <div>
+              <label htmlFor="adm-staff-name" className="mb-1 block text-sm font-medium text-slate-700">Nombre</label>
+              <input id="adm-staff-name" required placeholder="Ej. Ana Caja" value={staffName} onChange={(e) => setStaffName(e.target.value)} className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+            </div>
+            <div>
+              <label htmlFor="adm-staff-email" className="mb-1 block text-sm font-medium text-slate-700">Correo electrónico</label>
+              <input id="adm-staff-email" type="email" required placeholder="ana@tunegocio.mx" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+            </div>
+            <PasswordInput
+              id="adm-staff-pw"
+              label="Contraseña (mín. 8 caracteres)"
+              value={staffPassword}
+              onChange={setStaffPassword}
+              placeholder="Mínimo 8 caracteres"
+              autoComplete="new-password"
+            />
             <button type="submit" className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer">
               Crear cuenta
             </button>

@@ -4,6 +4,7 @@ import { ArrowLeft, QrCode } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
 import { buildE164Phone, PhoneInput } from '../components/PhoneInput';
+import { PasswordInput } from '../components/PasswordInput';
 
 export function RegisterCustomerPage() {
   const [name, setName] = useState('');
@@ -107,23 +108,14 @@ export function RegisterCustomerPage() {
               />
             </div>
 
-            <div>
-              <label htmlFor="cus-password" className="mb-1.5 block text-sm font-medium text-slate-700">
-                Contraseña
-              </label>
-              <input
-                id="cus-password"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={8}
-                maxLength={128}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mínimo 8 caracteres"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm"
-              />
-            </div>
+            <PasswordInput
+              id="cus-password"
+              label="Contraseña"
+              value={password}
+              onChange={setPassword}
+              placeholder="Mínimo 8 caracteres"
+              autoComplete="new-password"
+            />
 
             <button
               type="submit"

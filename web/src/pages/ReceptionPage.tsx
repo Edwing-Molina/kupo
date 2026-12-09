@@ -11,6 +11,7 @@ import {
 import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/money';
 import { buildE164Phone, PhoneInput } from '../components/PhoneInput';
+import { PasswordInput } from '../components/PasswordInput';
 import { QRScanner } from '../components/QRScanner';
 
 export function ReceptionPage() {
@@ -284,22 +285,14 @@ export function ReceptionPage() {
               />
             </div>
 
-            <div>
-              <label htmlFor="rec-reg-pw" className="mb-1.5 block text-sm font-medium text-slate-700">
-                Contraseña inicial (mín. 8 caracteres)
-              </label>
-              <input
-                id="rec-reg-pw"
-                type="password"
-                required
-                minLength={8}
-                maxLength={128}
-                placeholder="Para acceder a su tarjeta QR"
-                value={regPassword}
-                onChange={(e) => setRegPassword(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base sm:text-sm"
-              />
-            </div>
+            <PasswordInput
+              id="rec-reg-pw"
+              label="Contraseña inicial (mín. 8 caracteres)"
+              value={regPassword}
+              onChange={setRegPassword}
+              placeholder="Para acceder a su tarjeta QR"
+              autoComplete="new-password"
+            />
 
             <button
               type="submit"
