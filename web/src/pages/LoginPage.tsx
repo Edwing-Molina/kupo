@@ -5,6 +5,7 @@ import { apiRequest, type AuthSession } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
 import { homePathForRole, useAuth } from '../context/AuthContext';
 import { buildE164Phone, PhoneInput } from '../components/PhoneInput';
+import { PasswordInput } from '../components/PasswordInput';
 
 export function LoginPage() {
   const [searchParams] = useSearchParams();
@@ -195,23 +196,13 @@ export function LoginPage() {
               </div>
             )}
 
-            <div>
-              <label htmlFor="login-password" className="mb-1.5 block text-sm font-medium text-slate-700">
-                Contraseña
-              </label>
-              <input
-                id="login-password"
-                type="password"
-                autoComplete="current-password"
-                required
-                minLength={8}
-                maxLength={128}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm"
-              />
-            </div>
+            <PasswordInput
+              id="login-password"
+              label="Contraseña"
+              value={password}
+              onChange={setPassword}
+              autoComplete="current-password"
+            />
 
             <button
               type="submit"

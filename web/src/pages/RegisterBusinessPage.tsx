@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, Clock, Store } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
+import { PasswordInput } from '../components/PasswordInput';
 
 const detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Merida';
 
@@ -170,24 +171,15 @@ export function RegisterBusinessPage() {
               />
             </div>
 
-            <div>
-              <label htmlFor="admin-password" className="mb-1.5 block text-sm font-medium text-slate-700">
-                Contraseña
-              </label>
-              <input
-                id="admin-password"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={8}
-                maxLength={128}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mínimo 8 caracteres"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm"
-              />
-              <p className="mt-1 text-xs text-slate-500">Usa al menos 8 caracteres para proteger tu panel.</p>
-            </div>
+            <PasswordInput
+              id="admin-password"
+              label="Contraseña"
+              helperText="Usa al menos 8 caracteres para proteger tu panel."
+              value={password}
+              onChange={setPassword}
+              placeholder="Mínimo 8 caracteres"
+              autoComplete="new-password"
+            />
 
             {/* Zona horaria automática con divulgación progresiva (sin confundir al usuario) */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5">

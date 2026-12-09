@@ -10,7 +10,7 @@ export interface CountryDialOption {
 
 export const COUNTRY_DIALS: CountryDialOption[] = [
   { iso: 'MX', name: 'México', dial: '+52', placeholder: '999 123 4567' },
-  { iso: 'US', name: 'Estados Unidos / Canadá', dial: '+1', placeholder: '555 234 5678' },
+  { iso: 'US', name: 'EE. UU. / Canadá', dial: '+1', placeholder: '555 234 5678' },
   { iso: 'CO', name: 'Colombia', dial: '+57', placeholder: '300 123 4567' },
   { iso: 'AR', name: 'Argentina', dial: '+54', placeholder: '11 2345 6789' },
   { iso: 'CL', name: 'Chile', dial: '+56', placeholder: '9 1234 5678' },
@@ -66,8 +66,8 @@ export function PhoneInput({
           {label}
         </label>
       )}
-      <div className="flex gap-2">
-        <div className="relative shrink-0">
+      <div className="flex items-stretch gap-2">
+        <div className="w-[104px] shrink-0">
           <label htmlFor={selectId} className="sr-only">
             Lada del país
           </label>
@@ -77,17 +77,17 @@ export function PhoneInput({
             value={countryCode}
             onChange={(e) => onCountryChange(e.target.value)}
             aria-label="Seleccionar país y lada"
-            className="min-h-[44px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 focus:border-indigo-500 focus:bg-white cursor-pointer"
+            className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 focus:border-indigo-500 focus:bg-white cursor-pointer"
           >
             {COUNTRY_DIALS.map((c) => (
               <option key={c.iso} value={c.dial}>
-                {c.iso} {c.dial} · {c.name}
+                {c.iso} {c.dial}
               </option>
             ))}
           </select>
         </div>
 
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1">
           <Phone
             aria-hidden="true"
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"

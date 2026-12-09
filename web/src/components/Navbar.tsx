@@ -24,12 +24,12 @@ export function Navbar() {
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
         <div className="flex items-center gap-5">
-          <Link to="/" className="flex items-center gap-2 font-bold text-indigo-600 text-lg">
+          <div className="flex select-none items-center gap-2 font-bold text-indigo-600 text-lg">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
               <Ticket className="h-4 w-4" />
             </span>
             <span>Kupo</span>
-          </Link>
+          </div>
 
           <nav aria-label="Navegación del panel" className="flex items-center gap-1.5 text-sm font-medium">
             {session.role === 'ADMIN' && (
