@@ -29,6 +29,7 @@ func TestLoadFromEnv(t *testing.T) {
 				"DATABASE_URL":    "postgres://kupo:pass@localhost:5432/kupo",
 				"JWT_SECRET":      "0123456789abcdef0123456789abcdef",
 				"COOKIE_SECURE":   "false",
+				"ENABLE_SWAGGER":  "true",
 				"ALLOWED_ORIGINS": "http://localhost:5173, https://kupo.mx",
 			},
 		},
@@ -55,7 +56,7 @@ func TestLoadFromEnv(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tc.wantErr)
 			}
 			if tc.wantErr == nil {
-				if cfg.HTTPAddr != ":9090" || cfg.CookieSecure || len(cfg.AllowedOrigins) != 2 {
+				if cfg.HTTPAddr != ":9090" || cfg.CookieSecure || !cfg.EnableSwagger || len(cfg.AllowedOrigins) != 2 {
 					t.Fatalf("unexpected cfg = %+v", cfg)
 				}
 			}

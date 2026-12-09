@@ -1,0 +1,484 @@
+openapi: 3.1.0
+info:
+  title: Kupo API
+  version: 1.0.0
+  description: >-
+    API REST multi-negocio para programas de lealtad por sellos/visitas y cupones de descuento o recompensa.
+    La autenticación utiliza cookies `HttpOnly` (`kupo_access` y `kupo_refresh`).
+    Para probar endpoints protegidos en Swagger UI:
+    1) Ejecuta `POST /api/v1/auth/register/business` o `POST /api/v1/auth/register/customer`.
+    2) Ejecuta `POST /api/v1/auth/login/staff` o `POST /api/v1/auth/login/customer` (el navegador guardará automáticamente las cookies `HttpOnly`).
+    3) Ejecuta los endpoints de Admin, Recepción o Cliente directamente con "Try it out".
+servers:
+  - url: http://localhost:8080
+    description: Servidor local de desarrollo
+
+tags:
+  - name: Health
+    description: Estado del servicio
+  - name: Auth
+    description: Registro, inicio de sesión, rotación de tokens y perfil activo
+  - name: Admin
+    description: Panel de Administrador (aislado por business_id del token)
+  - name: Reception
+    description: Panel de Recepción en mostrador (QR/teléfono, sellos y redenciones)
+  - name: Customer
+    description: Portal del Cliente (QR personal, tarjetas de sellos y cupones)
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: kupo_access
+      description: JWT HS256 emitido en cookie HttpOnly tras iniciar sesión.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Clave única (UUIDv4) por intención de usuario para garantizar idempotencia.
+      schema:
+        type: string
+        example: "550e8400-e29b-41d4-a716-446655440000"
+  schemas:
+    ErrorEnvelope:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: COUPON_EXHAUSTED
+            message:
+              type: string
+              example: coupon has reached its maximum uses
+          required: [code, message]
+      required: [error]
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Healthcheck del servidor
+      responses:
+        "200":
+          description: Servicio saludable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /api/v1/auth/register/business:
+    post:
+      tags: [Auth]
+      summary: Registrar negocio y cuenta inicial de Administrador (RF01)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [business_name, currency, timezone, admin_name, admin_email, password]
+              properties:
+                business_name: { type: string, example: "Café Montejo" }
+                currency: { type: string, example: "MXN" }
+                timezone: { type: string, example: "America/Merida" }
+                admin_name: { type: string, example: "Edwing Molina" }
+                admin_email: { type: string, format: email, example: "admin@cafemontejo.mx" }
+                password: { type: string, minLength: 8, maxLength: 128, example: "SuperSecret123" }
+      responses:
+        "201":
+          description: Negocio y administrador creados
+        "409":
+          description: Correo duplicado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422":
+          description: Error de validación
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /api/v1/auth/register/customer:
+    post:
+      tags: [Auth]
+      summary: Registro autoservicio de Cliente global (RF04)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, phone, password]
+              properties:
+                name: { type: string, example: "Carlos Pérez" }
+                phone: { type: string, example: "+529991234567" }
+                email: { type: string, format: email, example: "carlos@correo.com" }
+                password: { type: string, minLength: 8, maxLength: 128, example: "ClientePass123" }
+      responses:
+        "201":
+          description: Cliente creado con qr_token opaco
+        "409":
+          description: Teléfono o correo ya registrado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /api/v1/auth/login/staff:
+    post:
+      tags: [Auth]
+      summary: Iniciar sesión como Administrador o Recepción (RF02)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: "admin@cafemontejo.mx" }
+                password: { type: string, example: "SuperSecret123" }
+      responses:
+        "200":
+          description: Sesión iniciada (emite cookies HttpOnly kupo_access y kupo_refresh)
+        "401":
+          description: Credenciales inválidas o cuenta inactiva
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /api/v1/auth/login/customer:
+    post:
+      tags: [Auth]
+      summary: Iniciar sesión como Cliente con teléfono E.164 o correo (RF02)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier, password]
+              properties:
+                identifier: { type: string, example: "+529991234567" }
+                password: { type: string, example: "ClientePass123" }
+      responses:
+        "200":
+          description: Sesión iniciada (emite cookies HttpOnly)
+        "401":
+          description: Credenciales inválidas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotar sesión usando la cookie kupo_refresh (RF02)
+      responses:
+        "200":
+          description: Nuevo par de cookies HttpOnly emitido
+        "401":
+          description: Refresh token inválido, expirado o reusado
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Cerrar sesión y revocar refresh token actual (RF02)
+      responses:
+        "200":
+          description: Sesión cerrada
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      security: [{ cookieAuth: [] }]
+      summary: Obtener identidad y rol del usuario autenticado
+      responses:
+        "200":
+          description: Claims activos del usuario
+        "401":
+          description: No autenticado
+        "403":
+          description: Cuenta de personal desactivada
+
+  /api/v1/admin/staff:
+    get:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Listar personal del negocio (RF03)
+      responses:
+        "200":
+          description: Lista de personal del negocio autenticado
+    post:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Crear cuenta de Recepción (RF03)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string, example: "Ana Caja" }
+                email: { type: string, format: email, example: "ana@cafemontejo.mx" }
+                password: { type: string, minLength: 8, maxLength: 128, example: "Recepcion123" }
+      responses:
+        "201":
+          description: Cuenta de Recepción creada
+        "409":
+          description: Correo duplicado
+
+  /api/v1/admin/staff/{id}/status:
+    patch:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Activar o desactivar cuenta de Recepción (RF03)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active: { type: boolean, example: false }
+      responses:
+        "200":
+          description: Estado actualizado (al desactivar se revocan sesiones y bloquea inmediatamente)
+        "404":
+          description: Cuenta no encontrada en el negocio
+
+  /api/v1/admin/loyalty-program:
+    put:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Configurar programa de lealtad por sellos (RF05)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stamps_goal, reward_type, reward_valid_days]
+              properties:
+                stamps_goal: { type: integer, minimum: 1, example: 8 }
+                reward_type: { type: string, enum: [FREE_REWARD, PERCENTAGE, FIXED_AMOUNT], example: "FREE_REWARD" }
+                reward_value: { type: integer, example: 0 }
+                reward_currency: { type: string, example: "MXN" }
+                reward_title: { type: string, example: "Café americano gratis" }
+                reward_valid_days: { type: integer, minimum: 1, example: 30 }
+                stamp_exp_value: { type: [integer, "null"], example: 3 }
+                stamp_exp_unit: { type: string, enum: ["", DAYS, WEEKS, MONTHS, YEARS], example: "MONTHS" }
+                max_stamps_per_day: { type: [integer, "null"], example: 1 }
+      responses:
+        "200":
+          description: Programa de sellos guardado
+        "422":
+          description: Configuración inválida
+
+  /api/v1/admin/coupons:
+    post:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Crear cupón de campaña inmutable (RF07)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, discount_type, max_uses, starts_at, expires_at]
+              properties:
+                code: { type: string, example: "VERANO20" }
+                is_public: { type: boolean, example: true }
+                discount_type: { type: string, enum: [PERCENTAGE, FIXED_AMOUNT, FREE_REWARD], example: "PERCENTAGE" }
+                discount_value: { type: integer, description: "Porcentaje 1..100 o monto en centavos int64", example: 20 }
+                currency: { type: string, example: "MXN" }
+                reward_title: { type: string, example: "" }
+                min_order_amount: { type: integer, description: "Centavos int64", example: 10000 }
+                max_discount_amount: { type: [integer, "null"], description: "Tope en centavos int64", example: 5000 }
+                max_uses: { type: integer, minimum: 1, example: 100 }
+                starts_at: { type: string, format: date-time, example: "2026-12-01T00:00:00Z" }
+                expires_at: { type: string, format: date-time, example: "2027-01-31T23:59:59Z" }
+      responses:
+        "201":
+          description: Cupón creado en estado ACTIVE
+        "409":
+          description: Código duplicado en el negocio
+        "422":
+          description: Invariante inválida
+
+  /api/v1/admin/coupons/{code}/revoke:
+    post:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Revocar cupón por código (RF10)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, example: "VERANO20" }
+      responses:
+        "200":
+          description: Cupón revocado de forma idempotente
+        "404":
+          description: Cupón no encontrado
+
+  /api/v1/admin/summary:
+    get:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Resumen de métricas e historial paginado de redenciones (RF12)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0, minimum: 0 }
+        - name: code
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Métricas e historial paginado del negocio
+
+  /api/v1/reception/customers:
+    post:
+      tags: [Reception]
+      security: [{ cookieAuth: [] }]
+      summary: Alta rápida de Cliente en mostrador y vinculación al negocio (RF04)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, phone, password]
+              properties:
+                name: { type: string, example: "María López" }
+                phone: { type: string, example: "+529991234568" }
+                email: { type: string, format: email, example: "maria@correo.com" }
+                password: { type: string, minLength: 8, maxLength: 128, example: "MariaPass123" }
+      responses:
+        "201":
+          description: Cliente creado y vinculado al negocio
+
+  /api/v1/reception/customers/lookup:
+    post:
+      tags: [Reception]
+      security: [{ cookieAuth: [] }]
+      summary: Identificar Cliente por QR opaco o teléfono E.164 (RF04)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                qr: { type: string, format: uuid, example: "" }
+                phone: { type: string, example: "+529991234567" }
+      responses:
+        "200":
+          description: Datos mínimos operativos del cliente (id, name, phone)
+        "404":
+          description: Cliente no encontrado
+
+  /api/v1/reception/stamps:
+    post:
+      tags: [Reception]
+      security: [{ cookieAuth: [] }]
+      summary: Registrar +1 sello atómico e idempotente con recompensa FEFO/FIFO (RF06)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer_id]
+              properties:
+                customer_id: { type: string, format: uuid, example: "550e8400-e29b-41d4-a716-446655440001" }
+      responses:
+        "200":
+          description: Sello registrado (incluye reward_coupon si alcanzó la meta)
+        "409":
+          description: Límite diario alcanzado o conflicto de idempotency key
+
+  /api/v1/reception/coupons/validate:
+    post:
+      tags: [Reception]
+      security: [{ cookieAuth: [] }]
+      summary: Validar y previsualizar descuento de cupón sin consumirlo (RF08)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer_id]
+              properties:
+                code: { type: string, example: "VERANO20" }
+                coupon_id: { type: string, format: uuid }
+                customer_id: { type: string, format: uuid, example: "550e8400-e29b-41d4-a716-446655440001" }
+                order_amount: { type: integer, description: "Centavos int64", example: 25000 }
+                currency: { type: string, example: "MXN" }
+      responses:
+        "200":
+          description: Preview de descuento sin modificar used_count
+        "404":
+          description: Cupón no encontrado
+        "409":
+          description: Cupón ya redimido por el cliente o agotado
+        "422":
+          description: Expirado, revocado, moneda incompatible o mínimo no alcanzado
+
+  /api/v1/reception/coupons/redeem:
+    post:
+      tags: [Reception]
+      security: [{ cookieAuth: [] }]
+      summary: Confirmar redención física atómica e idempotente (RF09)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer_id]
+              properties:
+                code: { type: string, example: "VERANO20" }
+                coupon_id: { type: string, format: uuid }
+                customer_id: { type: string, format: uuid, example: "550e8400-e29b-41d4-a716-446655440001" }
+                order_amount: { type: integer, description: "Centavos int64", example: 25000 }
+                currency: { type: string, example: "MXN" }
+      responses:
+        "200":
+          description: Redención confirmada (o replay idempotente)
+        "409":
+          description: Agotado en carrera, ya usado por cliente o conflicto de clave
+
+  /api/v1/customer/portal:
+    get:
+      tags: [Customer]
+      security: [{ cookieAuth: [] }]
+      summary: Portal consolidado del Cliente (RF11)
+      responses:
+        "200":
+          description: QR personal, tarjetas de sellos, cupones personales + públicos e historial

@@ -85,8 +85,13 @@ func run(logger *slog.Logger) error {
 		PortalReader:   readRepo,
 		SummaryReader:  readRepo,
 		CookieSecure:   cfg.CookieSecure,
+		EnableSwagger:  cfg.EnableSwagger,
 		AllowedOrigins: cfg.AllowedOrigins,
 	})
+
+	if cfg.EnableSwagger {
+		logger.Info("swagger ui enabled", "url", "/docs/", "spec", "/docs/openapi.yaml")
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

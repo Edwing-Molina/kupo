@@ -20,6 +20,7 @@ type Config struct {
 	DatabaseURL    string
 	JWTSecret      string
 	CookieSecure   bool
+	EnableSwagger  bool
 	AllowedOrigins []string
 }
 
@@ -47,8 +48,9 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cookieSecure := strings.EqualFold(get("COOKIE_SECURE", "true"), "true")
+	enableSwagger := strings.EqualFold(get("ENABLE_SWAGGER", "false"), "true")
 
-	rawOrigins := get("ALLOWED_ORIGINS", "http://localhost:5173")
+	rawOrigins := get("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8080")
 	parts := strings.Split(rawOrigins, ",")
 	origins := make([]string, 0, len(parts))
 	for _, p := range parts {
@@ -62,6 +64,7 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 		DatabaseURL:    dbURL,
 		JWTSecret:      jwtSecret,
 		CookieSecure:   cookieSecure,
+		EnableSwagger:  enableSwagger,
 		AllowedOrigins: origins,
 	}, nil
 }
