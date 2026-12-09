@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-	_ "time/tzdata"
 
 	"cupones-app/internal/domain/vo"
 )
