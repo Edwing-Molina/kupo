@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/Edwing-Molina/kupo/compare/v1.1.0...v1.2.0) (2026-12-18)
+
+
+### Features
+
+* **auth:** add email password recovery with SMTP and reset pages ([7d00da2](https://github.com/Edwing-Molina/kupo/commit/7d00da27faf60d333593d7e2ef82fdb881de267b))
+
 ## [1.1.0](https://github.com/Edwing-Molina/kupo/compare/v1.0.0...v1.1.0) (2026-12-18)
 
 
