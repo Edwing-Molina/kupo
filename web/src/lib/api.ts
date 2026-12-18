@@ -229,3 +229,19 @@ export interface BusinessSummaryResponse {
     total: number;
   };
 }
+
+export function forgotPassword(email: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/api/v1/auth/forgot-password', {
+    method: 'POST',
+    body: { email },
+    skipRefresh: true,
+  });
+}
+
+export function resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/api/v1/auth/reset-password', {
+    method: 'POST',
+    body: { token, new_password: newPassword },
+    skipRefresh: true,
+  });
+}

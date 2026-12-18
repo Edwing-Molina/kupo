@@ -80,6 +80,19 @@ func (r *CustomerRepo) LinkCustomer(ctx context.Context, businessID, customerID 
 	return err
 }
 
+// UpdatePasswordHash actualiza el hash Argon2id de la contraseña de un cliente.
+func (r *CustomerRepo) UpdatePasswordHash(ctx context.Context, customerID, passwordHash string) error {
+	const q = `UPDATE customers SET password_hash = $2 WHERE id = $1`
+	tag, err := querier(ctx, r.pool).Exec(ctx, q, customerID, passwordHash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return customer.ErrCustomerNotFound
+	}
+	return nil
+}
+
 func scanCustomer(row scanner) (*customer.Customer, error) {
 	var c customer.Customer
 	var phone string

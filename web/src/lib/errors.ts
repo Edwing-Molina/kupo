@@ -21,6 +21,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   CURRENCY_MISMATCH: 'La moneda de la compra no coincide con la moneda del cupón.',
   MIN_ORDER_NOT_MET: 'El monto de compra no alcanza el mínimo requerido para usar este cupón.',
   RATE_LIMITED: 'Demasiados intentos en poco tiempo. Espera un momento e inténtalo de nuevo.',
+  INVALID_RESET_TOKEN: 'El enlace de recuperación es inválido o ha expirado. Solicita uno nuevo.',
+  WEAK_PASSWORD: 'La contraseña debe tener al menos 8 caracteres.',
   INTERNAL_ERROR: 'Ocurrió un problema inesperado en el servidor. Intenta de nuevo en unos segundos.',
 };
 

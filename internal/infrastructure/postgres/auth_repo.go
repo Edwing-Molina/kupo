@@ -148,6 +148,19 @@ func (r *StaffRepo) UpdateStatus(ctx context.Context, businessID, staffID string
 	return nil
 }
 
+// UpdatePasswordHash actualiza el hash Argon2id de la contraseña de un usuario de personal.
+func (r *StaffRepo) UpdatePasswordHash(ctx context.Context, staffID, passwordHash string) error {
+	const q = `UPDATE staff_users SET password_hash = $2 WHERE id = $1`
+	tag, err := querier(ctx, r.pool).Exec(ctx, q, staffID, passwordHash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return appauth.ErrStaffNotFound
+	}
+	return nil
+}
+
 type scanner interface {
 	Scan(dest ...any) error
 }

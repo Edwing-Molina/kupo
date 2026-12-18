@@ -20,6 +20,7 @@ import (
 	"cupones-app/internal/infrastructure/buildinfo"
 	infraclock "cupones-app/internal/infrastructure/clock"
 	"cupones-app/internal/infrastructure/config"
+	infraemail "cupones-app/internal/infrastructure/email"
 	infrahttp "cupones-app/internal/infrastructure/http"
 	"cupones-app/internal/infrastructure/postgres"
 	"cupones-app/internal/infrastructure/security"
@@ -66,30 +67,46 @@ func run(logger *slog.Logger) error {
 	couponRepo := postgres.NewCouponRepo(pool)
 	redemptionRepo := postgres.NewRedemptionRepo(pool)
 	readRepo := postgres.NewReadRepo(pool)
+	resetRepo := postgres.NewPasswordResetRepo(pool)
+
+	var mailer appauth.EmailSender
+	if cfg.SMTPHost != "" {
+		mailer = infraemail.NewSMTPSender(infraemail.SMTPConfig{
+			Host: cfg.SMTPHost,
+			Port: cfg.SMTPPort,
+			User: cfg.SMTPUser,
+			Pass: cfg.SMTPPass,
+			From: cfg.SMTPFrom,
+		})
+	} else {
+		mailer = infraemail.NewLogSender(logger)
+	}
 
 	authSvc := appauth.NewService(txMgr, bizRepo, staffRepo, refreshRepo, hasher, clk, idGen)
 	sessionSvc := appauth.NewSessionService(txMgr, staffRepo, custRepo, refreshRepo, hasher, jwtMgr, clk, idGen, security.RefreshTokenTTL)
+	passwordResetSvc := appauth.NewPasswordResetService(txMgr, staffRepo, custRepo, resetRepo, refreshRepo, hasher, jwtMgr, mailer, clk, idGen, cfg.AppBaseURL)
 	customerSvc := appcustomer.NewService(txMgr, custRepo, custRepo, hasher, clk, idGen)
 	loyaltySvc := apployalty.NewService(txMgr, bizRepo, loyaltyRepo, loyaltyRepo, couponRepo, custRepo, clk, idGen, tokGen)
 	couponSvc := appcoupon.NewService(txMgr, couponRepo, redemptionRepo, custRepo, clk, idGen)
 
 	router := infrahttp.NewRouter(infrahttp.RouterDeps{
-		Env:            cfg.Env,
-		Logger:         logger,
-		Clock:          clk,
-		DBPinger:       pool,
-		TokenVerifier:  jwtMgr,
-		StaffStatus:    staffRepo,
-		AuthService:    authSvc,
-		SessionService: sessionSvc,
-		CustomerSvc:    customerSvc,
-		LoyaltySvc:     loyaltySvc,
-		CouponSvc:      couponSvc,
-		PortalReader:   readRepo,
-		SummaryReader:  readRepo,
-		CookieSecure:   cfg.CookieSecure,
-		EnableSwagger:  cfg.EnableSwagger,
-		AllowedOrigins: cfg.AllowedOrigins,
+		Env:              cfg.Env,
+		Logger:           logger,
+		Clock:            clk,
+		DBPinger:         pool,
+		TokenVerifier:    jwtMgr,
+		StaffStatus:      staffRepo,
+		AuthService:      authSvc,
+		SessionService:   sessionSvc,
+		PasswordResetSvc: passwordResetSvc,
+		CustomerSvc:      customerSvc,
+		LoyaltySvc:       loyaltySvc,
+		CouponSvc:        couponSvc,
+		PortalReader:     readRepo,
+		SummaryReader:    readRepo,
+		CookieSecure:     cfg.CookieSecure,
+		EnableSwagger:    cfg.EnableSwagger,
+		AllowedOrigins:   cfg.AllowedOrigins,
 	})
 
 	if cfg.EnableSwagger {

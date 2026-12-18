@@ -27,38 +27,40 @@ type DBPinger interface {
 
 // RouterDeps agrupa todas las dependencias inyectadas al enrutador HTTP de Kupo.
 type RouterDeps struct {
-	Env            string
-	Logger         *slog.Logger
-	Clock          clock.Clock
-	DBPinger       DBPinger
-	TokenVerifier  AccessTokenVerifier
-	StaffStatus    StaffStatusFinder
-	AuthService    *appauth.Service
-	SessionService *appauth.SessionService
-	CustomerSvc    *appcustomer.Service
-	LoyaltySvc     *apployalty.Service
-	CouponSvc      *appcoupon.Service
-	PortalReader   readmodels.CustomerPortalReader
-	SummaryReader  readmodels.BusinessSummaryReader
-	CookieSecure   bool
-	EnableSwagger  bool
-	AllowedOrigins []string
-	RateLimit      int
-	RateWindow     time.Duration
+	Env              string
+	Logger           *slog.Logger
+	Clock            clock.Clock
+	DBPinger         DBPinger
+	TokenVerifier    AccessTokenVerifier
+	StaffStatus      StaffStatusFinder
+	AuthService      *appauth.Service
+	SessionService   *appauth.SessionService
+	PasswordResetSvc *appauth.PasswordResetService
+	CustomerSvc      *appcustomer.Service
+	LoyaltySvc       *apployalty.Service
+	CouponSvc        *appcoupon.Service
+	PortalReader     readmodels.CustomerPortalReader
+	SummaryReader    readmodels.BusinessSummaryReader
+	CookieSecure     bool
+	EnableSwagger    bool
+	AllowedOrigins   []string
+	RateLimit        int
+	RateWindow       time.Duration
 }
 
 type apiHandler struct {
-	logger        *slog.Logger
-	clk           clock.Clock
-	staffStatus   StaffStatusFinder
-	authSvc       *appauth.Service
-	sessionSvc    *appauth.SessionService
-	customerSvc   *appcustomer.Service
-	loyaltySvc    *apployalty.Service
-	couponSvc     *appcoupon.Service
-	portalReader  readmodels.CustomerPortalReader
-	summaryReader readmodels.BusinessSummaryReader
-	cookieSecure  bool
+	logger           *slog.Logger
+	clk              clock.Clock
+	staffStatus      StaffStatusFinder
+	authSvc          *appauth.Service
+	sessionSvc       *appauth.SessionService
+	passwordResetSvc *appauth.PasswordResetService
+	customerSvc      *appcustomer.Service
+	loyaltySvc       *apployalty.Service
+	couponSvc        *appcoupon.Service
+	portalReader     readmodels.CustomerPortalReader
+	summaryReader    readmodels.BusinessSummaryReader
+	cookieSecure     bool
 }
 
 // NewHealthRouter construye el enrutador mínimo de salud (útil en arranque o tests ligeros).
@@ -83,17 +85,18 @@ func NewRouter(d RouterDeps) http.Handler {
 	}
 
 	h := &apiHandler{
-		logger:        d.Logger,
-		clk:           d.Clock,
-		staffStatus:   d.StaffStatus,
-		authSvc:       d.AuthService,
-		sessionSvc:    d.SessionService,
-		customerSvc:   d.CustomerSvc,
-		loyaltySvc:    d.LoyaltySvc,
-		couponSvc:     d.CouponSvc,
-		portalReader:  d.PortalReader,
-		summaryReader: d.SummaryReader,
-		cookieSecure:  d.CookieSecure,
+		logger:           d.Logger,
+		clk:              d.Clock,
+		staffStatus:      d.StaffStatus,
+		authSvc:          d.AuthService,
+		sessionSvc:       d.SessionService,
+		passwordResetSvc: d.PasswordResetSvc,
+		customerSvc:      d.CustomerSvc,
+		loyaltySvc:       d.LoyaltySvc,
+		couponSvc:        d.CouponSvc,
+		portalReader:     d.PortalReader,
+		summaryReader:    d.SummaryReader,
+		cookieSecure:     d.CookieSecure,
 	}
 
 	rateLimit := d.RateLimit
@@ -121,6 +124,8 @@ func NewRouter(d RouterDeps) http.Handler {
 	mux.Handle("POST /api/v1/auth/register/business", authRL.Middleware(http.HandlerFunc(h.handleRegisterBusiness)))
 	mux.Handle("POST /api/v1/auth/register/customer", authRL.Middleware(http.HandlerFunc(h.handleRegisterCustomerSelf)))
 	mux.Handle("POST /api/v1/auth/login/staff", authRL.Middleware(http.HandlerFunc(h.handleLoginStaff)))
+	mux.Handle("POST /api/v1/auth/forgot-password", authRL.Middleware(http.HandlerFunc(h.handleForgotPassword)))
+	mux.Handle("POST /api/v1/auth/reset-password", authRL.Middleware(http.HandlerFunc(h.handleResetPassword)))
 	mux.Handle("POST /api/v1/auth/login/customer", authRL.Middleware(http.HandlerFunc(h.handleLoginCustomer)))
 	mux.Handle("POST /api/v1/auth/refresh", authRL.Middleware(http.HandlerFunc(h.handleRefresh)))
 	mux.Handle("POST /api/v1/auth/logout", authRL.Middleware(http.HandlerFunc(h.handleLogout)))

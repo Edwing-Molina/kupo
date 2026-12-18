@@ -24,6 +24,12 @@ type Config struct {
 	CookieSecure   bool
 	EnableSwagger  bool
 	AllowedOrigins []string
+	AppBaseURL     string
+	SMTPHost       string
+	SMTPPort       string
+	SMTPUser       string
+	SMTPPass       string
+	SMTPFrom       string
 }
 
 // LoadFromEnv lee y valida la configuración usando el lookup de entorno proporcionado (o os.LookupEnv).
@@ -69,6 +75,11 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
+	defaultAppBaseURL := "http://localhost:5173"
+	if env == "production" {
+		defaultAppBaseURL = "https://kupo.pages.dev"
+	}
+
 	return Config{
 		Env:            env,
 		Port:           port,
@@ -78,5 +89,11 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 		CookieSecure:   cookieSecure,
 		EnableSwagger:  enableSwagger,
 		AllowedOrigins: origins,
+		AppBaseURL:     get("APP_BASE_URL", defaultAppBaseURL),
+		SMTPHost:       get("SMTP_HOST", ""),
+		SMTPPort:       get("SMTP_PORT", "587"),
+		SMTPUser:       get("SMTP_USER", ""),
+		SMTPPass:       get("SMTP_PASS", ""),
+		SMTPFrom:       get("SMTP_FROM", ""),
 	}, nil
 }

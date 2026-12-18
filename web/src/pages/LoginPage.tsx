@@ -204,6 +204,12 @@ export function LoginPage() {
               autoComplete="current-password"
             />
 
+            <div className="flex justify-end">
+              <Link to="/forgot-password" className="text-xs font-semibold text-indigo-600 hover:underline">
+                ¿Olvidaste tu contraseña?
+              </Link>
+            </div>
+
             <button
               type="submit"
               disabled={submitting}

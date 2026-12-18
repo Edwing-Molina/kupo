@@ -4,6 +4,8 @@ import type { Role } from './lib/api';
 import { Navbar } from './components/Navbar';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { RegisterBusinessPage } from './pages/RegisterBusinessPage';
 import { RegisterCustomerPage } from './pages/RegisterCustomerPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
@@ -37,6 +39,8 @@ export function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/register/business" element={<RegisterBusinessPage />} />
           <Route path="/register/customer" element={<RegisterCustomerPage />} />
           <Route

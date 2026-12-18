@@ -67,6 +67,10 @@ func mapError(err error) (status int, code, message string) {
 	switch {
 	case errors.Is(err, errBadRequest), errors.Is(err, application.ErrMissingIdempotencyKey):
 		return http.StatusBadRequest, "BAD_REQUEST", err.Error()
+	case errors.Is(err, appauth.ErrInvalidResetToken):
+		return http.StatusBadRequest, "INVALID_RESET_TOKEN", "El enlace de recuperación es inválido o ha expirado"
+	case errors.Is(err, appauth.ErrResetWeakPassword):
+		return http.StatusBadRequest, "WEAK_PASSWORD", "La contraseña debe tener al menos 8 caracteres"
 	case errors.Is(err, domainauth.ErrUnauthorized):
 		return http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired credentials"
 	case errors.Is(err, domainauth.ErrForbidden), errors.Is(err, domainauth.ErrStaffInactive),

@@ -116,6 +116,53 @@ func (h *apiHandler) handleRegisterCustomerSelf(w http.ResponseWriter, r *http.R
 	h.registerCustomer(w, r, "")
 }
 
+func (h *apiHandler) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
+	if h.passwordResetSvc == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorEnvelope{
+			Error: errorBody{Code: "UNAVAILABLE", Message: "password reset is not configured"},
+		})
+		return
+	}
+	var req struct {
+		Email string `json:"email"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+	if err := h.passwordResetSvc.RequestReset(r.Context(), req.Email); err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message": "Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.",
+	})
+}
+
+func (h *apiHandler) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	if h.passwordResetSvc == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorEnvelope{
+			Error: errorBody{Code: "UNAVAILABLE", Message: "password reset is not configured"},
+		})
+		return
+	}
+	var req struct {
+		Token       string `json:"token"`
+		NewPassword string `json:"new_password"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+	if err := h.passwordResetSvc.ResetPassword(r.Context(), req.Token, req.NewPassword); err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message": "Tu contraseña ha sido actualizada correctamente.",
+	})
+}
+
 func (h *apiHandler) handleRegisterCustomerReception(w http.ResponseWriter, r *http.Request) {
 	claims, _ := claimsFromContext(r.Context())
 	h.registerCustomer(w, r, claims.BusinessID)
