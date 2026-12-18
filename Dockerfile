@@ -15,8 +15,15 @@ RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 
+# Metadatos de versión inyectados en compilación
+ARG APP_VERSION=dev
+ARG GIT_COMMIT=none
+ARG BUILD_DATE=unknown
+
 # Compilación de binario estático optimizado para Linux / Cloud Run
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /src/server ./cmd/api
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+    -ldflags="-s -w -X cupones-app/internal/infrastructure/buildinfo.Version=${APP_VERSION} -X cupones-app/internal/infrastructure/buildinfo.Commit=${GIT_COMMIT} -X cupones-app/internal/infrastructure/buildinfo.BuildDate=${BUILD_DATE}" \
+    -o /src/server ./cmd/api
 
 # Imagen final mínima sin shell ni gestor de paquetes
 FROM gcr.io/distroless/static-debian12

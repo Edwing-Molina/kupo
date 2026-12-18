@@ -3,6 +3,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"cupones-app/internal/application/readmodels"
 	domainauth "cupones-app/internal/domain/auth"
 	"cupones-app/internal/domain/clock"
+	"cupones-app/internal/infrastructure/buildinfo"
 )
 
 const healthPingTimeout = 3 * time.Second
@@ -63,6 +65,7 @@ type apiHandler struct {
 func NewHealthRouter() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	mux.HandleFunc("GET /version", handleVersion)
 	return mux
 }
 
@@ -163,6 +166,12 @@ func handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
+}
+
+func handleVersion(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(buildinfo.Current())
 }
 
 func handleHealth(pinger DBPinger, logger *slog.Logger) http.HandlerFunc {

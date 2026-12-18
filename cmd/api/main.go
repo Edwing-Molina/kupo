@@ -17,6 +17,7 @@ import (
 	appcoupon "cupones-app/internal/application/coupon"
 	appcustomer "cupones-app/internal/application/customer"
 	apployalty "cupones-app/internal/application/loyalty"
+	"cupones-app/internal/infrastructure/buildinfo"
 	infraclock "cupones-app/internal/infrastructure/clock"
 	"cupones-app/internal/infrastructure/config"
 	infrahttp "cupones-app/internal/infrastructure/http"
@@ -104,9 +105,16 @@ func run(logger *slog.Logger) error {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	info := buildinfo.Current()
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("starting http server", "env", cfg.Env, "addr", cfg.HTTPAddr)
+		logger.Info("starting http server",
+			"env", cfg.Env,
+			"addr", cfg.HTTPAddr,
+			"version", info.Version,
+			"commit", info.Commit,
+			"build_date", info.BuildDate,
+		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 			stop()

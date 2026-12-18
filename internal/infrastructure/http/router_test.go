@@ -75,6 +75,31 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
+func TestVersion(t *testing.T) {
+	t.Parallel()
+
+	router := infrahttp.NewHealthRouter()
+	req := httptest.NewRequest(http.MethodGet, "/version", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+
+	var got struct {
+		Version   string `json:"version"`
+		Commit    string `json:"commit"`
+		BuildDate string `json:"build_date"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if got.Version == "" || got.Commit == "" || got.BuildDate == "" {
+		t.Fatalf("unexpected empty build info fields: %+v", got)
+	}
+}
+
 // --- In-memory test harness for full HTTP API end-to-end tests ---
 
 type testClock struct{ now time.Time }

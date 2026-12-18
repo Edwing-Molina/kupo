@@ -1,25 +1,85 @@
-name: Migrate Neon Database
+name: Release & Deploy
 
 on:
-  push:
-    branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Bandera: ejecutar despliegue (false = solo dry-run/validación)"
+        type: boolean
+        required: true
+        default: true
+      run_migrations:
+        description: "Bandera: ejecutar migraciones de BD en Neon"
+        type: boolean
+        required: true
+        default: true
+      version:
+        description: "Versión SemVer a inyectar (vacío = usar tag o SHA)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: migrate-production
+  group: deploy-production
   cancel-in-progress: false
 
 env:
   GOOSE_VERSION: v3.24.1
 
 jobs:
+  gate:
+    name: Evaluate Deploy Flags
+    runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.flags.outputs.should_deploy }}
+      should_migrate: ${{ steps.flags.outputs.should_migrate }}
+      app_version: ${{ steps.flags.outputs.app_version }}
+      build_date: ${{ steps.flags.outputs.build_date }}
+    steps:
+      - name: Resolve deploy flags and version
+        id: flags
+        run: |
+          # Kill-switch global en Settings -> Variables -> DEPLOY_ENABLED=false
+          global_enabled="${{ vars.DEPLOY_ENABLED }}"
+          if [ "$global_enabled" = "false" ]; then
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            echo "should_migrate=false" >> "$GITHUB_OUTPUT"
+            echo "Global DEPLOY_ENABLED=false; skipping deploy."
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            should_deploy="${{ inputs.deploy }}"
+            should_migrate="${{ inputs.run_migrations }}"
+            app_version="${{ inputs.version }}"
+          else
+            should_deploy="true"
+            should_migrate="true"
+            app_version="${{ github.event.release.tag_name }}"
+          fi
+
+          if [ -z "$app_version" ]; then
+            app_version="dev-${GITHUB_SHA::7}"
+          fi
+
+          build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          echo "should_deploy=$should_deploy" >> "$GITHUB_OUTPUT"
+          echo "should_migrate=$should_migrate" >> "$GITHUB_OUTPUT"
+          echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
+          echo "build_date=$build_date" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=$app_version deploy=$should_deploy migrate=$should_migrate"
+
   migrate:
     name: Run Neon Migrations (goose)
+    needs: gate
+    if: needs.gate.outputs.should_deploy == 'true' && needs.gate.outputs.should_migrate == 'true'
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -43,3 +103,29 @@ jobs:
           fi
           goose -dir migrations postgres "$DIRECT_DATABASE_URL" up
           goose -dir migrations postgres "$DIRECT_DATABASE_URL" status
+
+  build-release:
+    name: Build Versioned Docker Image
+    needs: [gate, migrate]
+    if: always() && needs.gate.outputs.should_deploy == 'true' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image with SemVer metadata
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: false
+          build-args: |
+            APP_VERSION=${{ needs.gate.outputs.app_version }}
+            GIT_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ needs.gate.outputs.build_date }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
