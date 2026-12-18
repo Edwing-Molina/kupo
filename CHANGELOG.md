@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/Edwing-Molina/kupo/compare/v1.2.0...v1.2.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ci:** chain deploy workflow from release-please via workflow_call ([14e8047](https://github.com/Edwing-Molina/kupo/commit/14e80471e3f12d238aafe3f383b2f6be03ce3606))
+* **db:** match email case-insensitively with TRIM on staff and customer lookup ([e51f088](https://github.com/Edwing-Molina/kupo/commit/e51f0887e923d353a59d698a9d8d29c1fcefbfca))
+
 ## [1.2.0](https://github.com/Edwing-Molina/kupo/compare/v1.1.0...v1.2.0) (2026-12-18)
 
 
