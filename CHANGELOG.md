@@ -1,0 +1,43 @@
+# Changelog
+
+## [1.1.0](https://github.com/Edwing-Molina/kupo/compare/v1.0.0...v1.1.0) (2026-12-18)
+
+
+### Features
+
+* add currency dropdown, admin coupon list/revoke picker and stamp button UX lock ([b85f12e](https://github.com/Edwing-Molina/kupo/commit/b85f12e63e05405fe08296b6c01756d5c41aeacd))
+* add currency dropdown, admin coupon list/revoke picker and stamp button UX lock ([94fddb5](https://github.com/Edwing-Molina/kupo/commit/94fddb5f87db7732a58cfa912176d9193e4bec06))
+* **app:** implement auth, customer, loyalty and coupon use cases with TDD ([8538b2a](https://github.com/Edwing-Molina/kupo/commit/8538b2a90b1bec4bab61999d4891a91feefc8df0))
+* **app:** implement auth, customer, loyalty and coupon use cases with TDD ([08ed957](https://github.com/Edwing-Molina/kupo/commit/08ed957caaab46b22d99ae309116d4052b1a8cdb))
+* **ci:** add semver release-please workflow, deploy flags, and /version endpoint ([9e88268](https://github.com/Edwing-Molina/kupo/commit/9e88268913a85ccc02aa7d968775b15e7f33e3a9))
+* **domain:** implement core entities, value objects, loyalty FEFO and coupon rules ([16389cb](https://github.com/Edwing-Molina/kupo/commit/16389cb7ad0fbdcb951f274beca99dd506526237))
+* **domain:** implement core entities, value objects, loyalty FEFO and coupon rules ([133e934](https://github.com/Edwing-Molina/kupo/commit/133e934ff99dc28e2b50fa0e3f3cde7da6b61956))
+* **http:** add OpenAPI 3.1.0 spec and Swagger UI v5 for standalone API testing ([c3f9a6b](https://github.com/Edwing-Molina/kupo/commit/c3f9a6bd4c803b19e3c477639cc71a281687f636))
+* **http:** add OpenAPI 3.1.0 spec and Swagger UI v5 for standalone API testing ([ad04c7f](https://github.com/Edwing-Molina/kupo/commit/ad04c7f4107e66457a2874879f2dcdb0eb565514))
+* **http:** add REST handlers, JWT cookie auth, CSRF, RBAC and api wiring ([578b7b1](https://github.com/Edwing-Molina/kupo/commit/578b7b18050b5fca0c07b62cc91baf332146fcfa))
+* **http:** add REST handlers, JWT cookie auth, CSRF, RBAC and api wiring ([3d582d2](https://github.com/Edwing-Molina/kupo/commit/3d582d2119f70b4d746a0813be81bd58d5ed2099))
+* **infra:** add PostgreSQL schema, pgx repositories, Argon2id and JWT HS256 ([9933e96](https://github.com/Edwing-Molina/kupo/commit/9933e9688715c10d390a8caf5e918e4527a9c6d2))
+* **infra:** add PostgreSQL schema, pgx repositories, Argon2id and JWT HS256 ([c054e96](https://github.com/Edwing-Molina/kupo/commit/c054e96d1716ef7d4e16bfc719d5d83564e3cad8))
+* **web:** add Kupo SVG logo and root SEO metadata for kupo.pages.dev ([aaa8fc6](https://github.com/Edwing-Molina/kupo/commit/aaa8fc6683d4fd0a7be9c5943609d3d4c9746913))
+* **web:** add promotional home page, tabbed customer portal, phone picker and Spanish UX errors ([44d8f1e](https://github.com/Edwing-Molina/kupo/commit/44d8f1e623474e82866e95d15136484adc8eb654))
+* **web:** add promotional home page, tabbed customer portal, phone picker and Spanish UX errors ([c9338b7](https://github.com/Edwing-Molina/kupo/commit/c9338b7fc4c95f481930f2e246c5c11e73d9407e))
+* **web:** add React + TypeScript + Tailwind frontend with QR flows and CI ([1bb6989](https://github.com/Edwing-Molina/kupo/commit/1bb69899b5384f4a3a8509e02b911c47eee37ec5))
+* **web:** add React + TypeScript + Tailwind frontend with QR flows and CI ([bd3a9ae](https://github.com/Edwing-Molina/kupo/commit/bd3a9ae4d1921329b64de19abf858ceeb59ab258))
+
+
+### Bug Fixes
+
+* **ci:** handle absent go.sum and update golangci-lint v2 config ([3eea418](https://github.com/Edwing-Molina/kupo/commit/3eea4182554a30f4f462ba1f338de3c0b37cc57c))
+* **ci:** handle absent go.sum and update golangci-lint v2 config ([7158e06](https://github.com/Edwing-Molina/kupo/commit/7158e0685e10969ac903df01198a55ab24363696))
+* **ci:** resolve golangci-lint findings in api entrypoint and router ([7337d74](https://github.com/Edwing-Molina/kupo/commit/7337d74c3bd5fe2a8b6bca37e7dc44c1cd0bff53))
+* **ci:** upgrade Go toolchain to 1.27.4 to resolve stdlib CVEs ([dcaa76b](https://github.com/Edwing-Molina/kupo/commit/dcaa76b8389bbd66b6129182bb5bd6d30bf68f95))
+* **deps:** bump Go version to 1.27.5 to resolve GO-2026-7052 and GO-2026-7038 ([dc0807f](https://github.com/Edwing-Molina/kupo/commit/dc0807f104bc2cc4410af61d91ebb8fc3d79ca2c))
+* **domain:** move tzdata blank import to business_test ([d5a27fd](https://github.com/Edwing-Molina/kupo/commit/d5a27fd37694d631eef324ed3679594e35723371))
+* **security:** simplify WithTimeFunc callback per gocritic unlambda ([48e6386](https://github.com/Edwing-Molina/kupo/commit/48e6386cd4002a16ec70e580e97d997d7782ef2a))
+* **web:** keep navbar logo static in session, compact phone dial picker and add password visibility toggle ([84a074c](https://github.com/Edwing-Molina/kupo/commit/84a074c6f55301bd756250e6add32bc228385d5a))
+* **web:** keep navbar logo static in session, compact phone dial picker and add password visibility toggle ([46a80da](https://github.com/Edwing-Molina/kupo/commit/46a80dab88ea70451d0ff5b33124ae77295f1707))
+
+
+### Security
+
+* remediate audit findings across HTTP, auth, postgres and coupon ([da99240](https://github.com/Edwing-Molina/kupo/commit/da992408922aac34dc1acf615c9abcd7c36665ba))
