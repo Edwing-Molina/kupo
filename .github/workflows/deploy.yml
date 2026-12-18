@@ -3,6 +3,16 @@ name: Release & Deploy
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      version:
+        description: "Versión SemVer liberada por Release Please"
+        type: string
+        required: false
+        default: ""
+    secrets:
+      DIRECT_DATABASE_URL:
+        required: false
   workflow_dispatch:
     inputs:
       deploy:
@@ -56,6 +66,10 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             should_deploy="${{ inputs.deploy }}"
             should_migrate="${{ inputs.run_migrations }}"
+            app_version="${{ inputs.version }}"
+          elif [ "${{ github.event_name }}" = "workflow_call" ]; then
+            should_deploy="true"
+            should_migrate="true"
             app_version="${{ inputs.version }}"
           else
             should_deploy="true"
