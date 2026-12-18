@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="kupo-bg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#kupo-bg)" />
+  <!-- Stylized coupon ticket with side notches -->
+  <path
+    d="M15 22a4 4 0 0 1 4-4h26a4 4 0 0 1 4 4v5.5a4.5 4.5 0 0 0 0 9V42a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4v-5.5a4.5 4.5 0 0 0 0-9V22Z"
+    fill="#FFFFFF"
+  />
+  <!-- Stylized K + stamp star inside the coupon -->
+  <path
+    d="M24 24.5v15M24 32l7.5-7.5M27.2 29.2L33 39.5"
+    stroke="#4F46E5"
+    stroke-width="3.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="40.5" cy="27.5" r="3" fill="#7C3AED" />
+  <circle cx="40.5" cy="36.5" r="2" fill="#A5B4FC" />
+</svg>

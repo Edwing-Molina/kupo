@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /reception
+Disallow: /app
+Disallow: /api/
+
+Sitemap: https://kupo.pages.dev/sitemap.xml

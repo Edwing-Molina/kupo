@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { homePathForRole, useAuth } from '../context/AuthContext';
+import { KupoLogo } from '../components/KupoLogo';
 
 export function HomePage() {
   const { session } = useAuth();
@@ -23,11 +24,8 @@ export function HomePage() {
       {/* Navbar promocional */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5">
-          <Link to="/" className="flex items-center gap-2 font-bold text-indigo-600 text-xl tracking-tight">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">
-              <Ticket className="h-5 w-5" />
-            </span>
-            <span>Kupo</span>
+          <Link to="/" aria-label="Kupo — Inicio" className="flex items-center">
+            <KupoLogo size="md" />
           </Link>
 
           <nav aria-label="Navegación principal" className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
