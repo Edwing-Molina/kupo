@@ -84,7 +84,7 @@ func (r *StaffRepo) GetByEmail(ctx context.Context, email string) (*domainauth.S
 	const q = `
 		SELECT id, business_id, name, email, password_hash, role, status, created_at
 		FROM staff_users
-		WHERE email = $1`
+		WHERE LOWER(TRIM(email)) = $1`
 	return scanStaff(querier(ctx, r.pool).QueryRow(ctx, q, strings.ToLower(strings.TrimSpace(email))))
 }
 

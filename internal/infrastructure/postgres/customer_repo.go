@@ -66,7 +66,7 @@ func (r *CustomerRepo) GetByEmail(ctx context.Context, email string) (*customer.
 	const q = `
 		SELECT id, name, phone, COALESCE(email, ''), password_hash, qr_token::text, created_at
 		FROM customers
-		WHERE email = $1`
+		WHERE LOWER(TRIM(email)) = $1`
 	return scanCustomer(querier(ctx, r.pool).QueryRow(ctx, q, strings.ToLower(strings.TrimSpace(email))))
 }
 
