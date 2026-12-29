@@ -177,4 +177,27 @@ func TestBusinessUpdateProfile(t *testing.T) {
 	if b.Location != nil || b.BrandColor != vo.DefaultBrandColor() {
 		t.Fatalf("expected reset profile, got %+v", b)
 	}
+
+	if k, err := business.ParseAssetKind(" LOGO "); err != nil || k != business.AssetLogo {
+		t.Fatalf("expected logo kind, got (%q, %v)", k, err)
+	}
+	if k, err := business.ParseAssetKind("hero"); err != nil || k != business.AssetHero {
+		t.Fatalf("expected hero kind, got (%q, %v)", k, err)
+	}
+	if _, err := business.ParseAssetKind("banner"); !errors.Is(err, business.ErrInvalidAssetKind) {
+		t.Fatalf("expected ErrInvalidAssetKind, got %v", err)
+	}
+
+	b.SetAsset(business.AssetLogo, "https://cdn.kupo.mx/logo.jpg", "businesses/biz-1/logo-abc.jpg")
+	b.SetAsset(business.AssetHero, "https://cdn.kupo.mx/hero.jpg", "businesses/biz-1/hero-def.jpg")
+	if b.AssetObjectKey(business.AssetLogo) != "businesses/biz-1/logo-abc.jpg" || b.AssetObjectKey(business.AssetHero) != "businesses/biz-1/hero-def.jpg" {
+		t.Fatalf("unexpected asset keys: %+v", b)
+	}
+	if b.AssetObjectKey(business.AssetKind("other")) != "" {
+		t.Fatal("expected empty key for unknown kind")
+	}
+	b.ClearAsset(business.AssetLogo)
+	if b.LogoURL != "" || b.LogoObjectKey != "" {
+		t.Fatalf("expected cleared logo, got %+v", b)
+	}
 }

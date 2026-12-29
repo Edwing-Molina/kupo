@@ -191,6 +191,8 @@ type PassSnapshot struct {
 	BusinessID       string
 	BusinessName     string
 	BrandColor       vo.BrandColor
+	LogoURL          string
+	HeroImageURL     string
 	Location         *business.Location
 	CustomerID       string
 	CustomerName     string

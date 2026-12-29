@@ -14,6 +14,8 @@ type StampCardView struct {
 	StampsGoal   int
 	RewardType   string
 	RewardTitle  string
+	LogoURL      string
+	BrandColor   string
 }
 
 // CustomerCouponView representa un cupón personal o público visible para el cliente en RF11.
