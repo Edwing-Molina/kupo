@@ -202,6 +202,28 @@ export interface CustomerPortalResponse {
   StampCards: StampCardView[];
   Coupons: CustomerCouponView[];
   Redemptions: CustomerRedemptionView[];
+  apple_wallet_enabled?: boolean;
+  google_wallet_enabled?: boolean;
+}
+
+export interface BusinessProfileResponse {
+  business_id: string;
+  name: string;
+  currency: string;
+  timezone: string;
+  latitude: number | null;
+  longitude: number | null;
+  address: string;
+  relevant_text: string;
+  brand_color: string;
+}
+
+export interface UpdateBusinessProfilePayload {
+  latitude: number | null;
+  longitude: number | null;
+  address: string;
+  relevant_text: string;
+  brand_color: string | null;
 }
 
 export interface BusinessSummaryResponse {
@@ -243,5 +265,58 @@ export function resetPassword(token: string, newPassword: string): Promise<{ mes
     method: 'POST',
     body: { token, new_password: newPassword },
     skipRefresh: true,
+  });
+}
+
+export function getBusinessProfile(): Promise<BusinessProfileResponse> {
+  return apiRequest<BusinessProfileResponse>('/api/v1/admin/business/profile');
+}
+
+export function updateBusinessProfile(payload: UpdateBusinessProfilePayload): Promise<BusinessProfileResponse> {
+  return apiRequest<BusinessProfileResponse>('/api/v1/admin/business/profile', {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export async function downloadAppleWalletPass(businessId: string): Promise<void> {
+  const doFetch = () =>
+    fetch(`/api/v1/customer/wallet/apple/${encodeURIComponent(businessId)}`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+
+  let res = await doFetch();
+  if (res.status === 401) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) {
+      res = await doFetch();
+    }
+  }
+
+  if (!res.ok) {
+    const text = await res.text();
+    const parsed = text ? (JSON.parse(text) as ApiErrorPayload) : null;
+    throw new ApiError(
+      res.status,
+      parsed?.error?.code ?? 'UNKNOWN_ERROR',
+      parsed?.error?.message ?? `Error HTTP ${res.status}`,
+    );
+  }
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `kupo-${businessId}.pkpass`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export function issueGoogleWalletPass(businessId: string): Promise<{ save_url: string }> {
+  return apiRequest<{ save_url: string }>(`/api/v1/customer/wallet/google/${encodeURIComponent(businessId)}`, {
+    method: 'POST',
   });
 }

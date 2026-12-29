@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { resetPassword } from '../lib/api';
@@ -8,7 +8,14 @@ import { PasswordInput } from '../components/PasswordInput';
 
 export function ResetPasswordPage() {
   const [params] = useSearchParams();
-  const token = params.get('token') ?? '';
+  const [token] = useState(() => params.get('token') ?? '');
+
+  // ADR 0006: limpiar ?token= de la barra de direcciones e historial al montar.
+  useEffect(() => {
+    if (window.location.search.includes('token=')) {
+      window.history.replaceState({}, '', '/reset-password');
+    }
+  }, []);
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -24,8 +31,8 @@ export function ResetPasswordPage() {
       setError('El enlace de recuperación es inválido o está incompleto.');
       return;
     }
-    if (newPassword.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      setError('La contraseña debe tener entre 8 y 128 caracteres.');
       return;
     }
     if (newPassword !== confirmPassword) {

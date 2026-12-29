@@ -22,7 +22,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   MIN_ORDER_NOT_MET: 'El monto de compra no alcanza el mínimo requerido para usar este cupón.',
   RATE_LIMITED: 'Demasiados intentos en poco tiempo. Espera un momento e inténtalo de nuevo.',
   INVALID_RESET_TOKEN: 'El enlace de recuperación es inválido o ha expirado. Solicita uno nuevo.',
-  WEAK_PASSWORD: 'La contraseña debe tener al menos 8 caracteres.',
+  WEAK_PASSWORD: 'La contraseña debe tener entre 8 y 128 caracteres.',
+  WALLET_PROVIDER_UNAVAILABLE: 'Esta billetera digital aún no está habilitada en el servidor.',
+  WALLET_DEVICE_LIMIT_REACHED: 'Alcanzaste el límite máximo de dispositivos vinculados a esta tarjeta.',
   INTERNAL_ERROR: 'Ocurrió un problema inesperado en el servidor. Intenta de nuevo en unos segundos.',
 };
 
@@ -31,6 +33,10 @@ const VALIDATION_HINTS: Array<[string, string]> = [
   ['invalid E.164 phone', 'Ingresa un número de teléfono válido (por ejemplo 10 dígitos locales).'],
   ['invalid email', 'Ingresa un correo electrónico válido (ejemplo: nombre@correo.com).'],
   ['invalid ISO 4217 currency', 'Selecciona una moneda válida de 3 letras (ej. MXN, USD).'],
+  ['invalid WGS 84 coordinates', 'Ingresa latitud (-90 a 90) y longitud (-180 a 180) válidas en pareja, o deja ambos campos vacíos.'],
+  ['invalid hex brand color', 'El color de marca debe ser hexadecimal válido (ej. #0F766E).'],
+  ['invalid business address', 'La dirección debe tener máximo 200 caracteres y sin caracteres especiales de control.'],
+  ['invalid business relevant text', 'El mensaje de cercanía debe tener máximo 120 caracteres y sin saltos de línea.'],
   ['invalid coupon code', 'El código debe tener entre 3 y 32 caracteres (solo letras, números, guiones o guion bajo).'],
   ['expires_at must be after starts_at', 'La fecha de vencimiento debe ser posterior a la fecha de inicio.'],
   ['stamps goal', 'La meta de sellos debe ser al menos 1.'],

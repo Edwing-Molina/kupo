@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { Clock, Gift, Maximize2, QrCode, RefreshCw, Sparkles, Stamp, Ticket, X } from 'lucide-react';
-import { apiRequest, type CustomerPortalResponse } from '../lib/api';
+import { Clock, Gift, Maximize2, QrCode, RefreshCw, Sparkles, Stamp, Ticket, Wallet, X } from 'lucide-react';
+import {
+  apiRequest,
+  downloadAppleWalletPass,
+  issueGoogleWalletPass,
+  type CustomerPortalResponse,
+} from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal } from '../lib/money';
 
@@ -13,7 +18,37 @@ export function CustomerPortalPage() {
   const [portal, setPortal] = useState<CustomerPortalResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [walletBusy, setWalletBusy] = useState<string | null>(null);
+  const [walletFeedback, setWalletFeedback] = useState<string | null>(null);
   const [qrFullscreen, setQrFullscreen] = useState(false);
+
+  const handleAddAppleWallet = async (businessId: string) => {
+    setWalletBusy(`apple:${businessId}`);
+    setWalletFeedback(null);
+    try {
+      await downloadAppleWalletPass(businessId);
+    } catch (err) {
+      setWalletFeedback(friendlyErrorMessage(err, 'No pudimos generar tu pase de Apple Wallet.'));
+    } finally {
+      setWalletBusy(null);
+    }
+  };
+
+  const handleAddGoogleWallet = async (businessId: string) => {
+    setWalletBusy(`google:${businessId}`);
+    setWalletFeedback(null);
+    try {
+      const { save_url } = await issueGoogleWalletPass(businessId);
+      if (!save_url.startsWith('https://pay.google.com/gp/v/save/')) {
+        throw new Error('Invalid Google Wallet URL');
+      }
+      window.open(save_url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setWalletFeedback(friendlyErrorMessage(err, 'No pudimos generar tu pase de Google Wallet.'));
+    } finally {
+      setWalletBusy(null);
+    }
+  };
 
   const section: CustomerSection = location.pathname.endsWith('/stamps')
     ? 'stamps'
@@ -220,6 +255,12 @@ export function CustomerPortalPage() {
               </button>
             </div>
 
+            {walletFeedback && (
+              <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                {walletFeedback}
+              </div>
+            )}
+
             {portal.StampCards.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-2">
                 <Stamp className="mx-auto h-8 w-8 text-slate-400" />
@@ -262,6 +303,41 @@ export function CustomerPortalPage() {
                         );
                       })}
                     </div>
+
+                    {(portal.apple_wallet_enabled || portal.google_wallet_enabled) && (
+                      <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                        {portal.apple_wallet_enabled && (
+                          <button
+                            type="button"
+                            disabled={walletBusy === `apple:${card.BusinessID}`}
+                            onClick={() => void handleAddAppleWallet(card.BusinessID)}
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                          >
+                            <Wallet className="h-4 w-4" />
+                            <span>
+                              {walletBusy === `apple:${card.BusinessID}`
+                                ? 'Generando pase...'
+                                : 'Añadir a Apple Wallet'}
+                            </span>
+                          </button>
+                        )}
+                        {portal.google_wallet_enabled && (
+                          <button
+                            type="button"
+                            disabled={walletBusy === `google:${card.BusinessID}`}
+                            onClick={() => void handleAddGoogleWallet(card.BusinessID)}
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                          >
+                            <Wallet className="h-4 w-4 text-emerald-600" />
+                            <span>
+                              {walletBusy === `google:${card.BusinessID}`
+                                ? 'Abriendo Google Wallet...'
+                                : 'Añadir a Google Wallet'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </article>
                 ))}
               </div>

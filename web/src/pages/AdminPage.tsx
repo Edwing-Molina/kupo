@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Ban, BarChart3, Stamp, Ticket, Users } from 'lucide-react';
+import { Ban, BarChart3, MapPin, Stamp, Ticket, Users } from 'lucide-react';
 import {
   apiRequest,
+  getBusinessProfile,
+  updateBusinessProfile,
   type AdminCouponItem,
   type BusinessSummaryResponse,
   type StaffMember,
@@ -11,7 +13,7 @@ import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/mone
 import { CurrencySelect } from '../components/CurrencySelect';
 import { PasswordInput } from '../components/PasswordInput';
 
-type Tab = 'summary' | 'loyalty' | 'coupons' | 'staff';
+type Tab = 'summary' | 'loyalty' | 'coupons' | 'staff' | 'wallet';
 
 export function AdminPage() {
   const [tab, setTab] = useState<Tab>('summary');
@@ -54,6 +56,26 @@ export function AdminPage() {
   const [couponsList, setCouponsList] = useState<AdminCouponItem[]>([]);
   const [revokeCode, setRevokeCode] = useState('');
 
+  // RF14: Business location & Wallet brand appearance
+  const [bizLat, setBizLat] = useState('');
+  const [bizLng, setBizLng] = useState('');
+  const [bizAddress, setBizAddress] = useState('');
+  const [bizRelevantText, setBizRelevantText] = useState('');
+  const [bizBrandColor, setBizBrandColor] = useState('#0F766E');
+
+  const loadBusinessProfile = useCallback(async () => {
+    try {
+      const p = await getBusinessProfile();
+      setBizLat(p.latitude !== null ? String(p.latitude) : '');
+      setBizLng(p.longitude !== null ? String(p.longitude) : '');
+      setBizAddress(p.address ?? '');
+      setBizRelevantText(p.relevant_text ?? '');
+      setBizBrandColor(p.brand_color || '#0F766E');
+    } catch (err) {
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No pudimos cargar la ubicación y marca del negocio.') });
+    }
+  }, []);
+
   const loadCoupons = useCallback(async () => {
     try {
       const data = await apiRequest<{ items: AdminCouponItem[] }>('/api/v1/admin/coupons');
@@ -94,7 +116,54 @@ export function AdminPage() {
     if (tab === 'summary') void loadSummary();
     if (tab === 'coupons') void loadCoupons();
     if (tab === 'staff') void loadStaff();
-  }, [tab, loadSummary, loadCoupons, loadStaff]);
+    if (tab === 'wallet') void loadBusinessProfile();
+  }, [tab, loadSummary, loadCoupons, loadStaff, loadBusinessProfile]);
+
+  const handleSaveBusinessProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    const hasLat = bizLat.trim() !== '';
+    const hasLng = bizLng.trim() !== '';
+    if (hasLat !== hasLng) {
+      setFeedback({ kind: 'err', text: 'Ingresa tanto latitud como longitud, o deja ambos campos vacíos.' });
+      return;
+    }
+    const lat = hasLat ? Number.parseFloat(bizLat) : null;
+    const lng = hasLng ? Number.parseFloat(bizLng) : null;
+    if ((lat !== null && Number.isNaN(lat)) || (lng !== null && Number.isNaN(lng))) {
+      setFeedback({ kind: 'err', text: 'Coordenadas geográficas inválidas.' });
+      return;
+    }
+    try {
+      const saved = await updateBusinessProfile({
+        latitude: lat,
+        longitude: lng,
+        address: bizAddress,
+        relevant_text: bizRelevantText,
+        brand_color: bizBrandColor.trim() ? bizBrandColor.trim() : null,
+      });
+      setBizBrandColor(saved.brand_color);
+      setFeedback({ kind: 'ok', text: 'Ubicación y marca del pase Wallet actualizadas.' });
+    } catch (err) {
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo guardar la ubicación y marca.') });
+    }
+  };
+
+  const handleUseMyLocation = () => {
+    if (!navigator.geolocation) {
+      setFeedback({ kind: 'err', text: 'Tu navegador no soporta geolocalización automática.' });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setBizLat(pos.coords.latitude.toFixed(6));
+        setBizLng(pos.coords.longitude.toFixed(6));
+      },
+      () => {
+        setFeedback({ kind: 'err', text: 'No pudimos obtener tu ubicación actual. Ingrésala manualmente.' });
+      },
+    );
+  };
 
   const handleSaveLoyalty = async (e: FormEvent) => {
     e.preventDefault();
@@ -245,6 +314,7 @@ export function AdminPage() {
           { id: 'summary', label: 'Resumen e Historial', icon: BarChart3 },
           { id: 'loyalty', label: 'Programa de Sellos', icon: Stamp },
           { id: 'coupons', label: 'Cupones', icon: Ticket },
+          { id: 'wallet', label: 'Ubicación y Wallet', icon: MapPin },
           { id: 'staff', label: 'Equipo Recepción', icon: Users },
         ].map(({ id, label, icon: Icon }) => (
           <button
@@ -616,6 +686,119 @@ export function AdminPage() {
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB: UBICACIÓN Y PASE WALLET (RF14) */}
+      {tab === 'wallet' && (
+        <form onSubmit={handleSaveBusinessProfile} className="max-w-2xl space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Ubicación Principal y Apariencia Wallet</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Configura las coordenadas de tu local para activar notificaciones nativas en Apple Wallet y Google Wallet cuando tus clientes pasen cerca.
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="adm-biz-lat" className="mb-1 block text-sm font-medium text-slate-700">Latitud (WGS 84)</label>
+              <input
+                id="adm-biz-lat"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ej. 20.967370"
+                value={bizLat}
+                onChange={(e) => setBizLat(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="adm-biz-lng" className="mb-1 block text-sm font-medium text-slate-700">Longitud (WGS 84)</label>
+              <input
+                id="adm-biz-lng"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ej. -89.592586"
+                value={bizLng}
+                onChange={(e) => setBizLng(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleUseMyLocation}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <MapPin className="h-4 w-4 text-indigo-600" />
+              Usar ubicación actual del navegador
+            </button>
+            {(bizLat || bizLng) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBizLat('');
+                  setBizLng('');
+                }}
+                className="inline-flex min-h-[40px] items-center rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+              >
+                Quitar coordenadas (desactivar geofencing)
+              </button>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="adm-biz-addr" className="mb-1 block text-sm font-medium text-slate-700">Dirección visible en el reverso (máx. 200 caracteres)</label>
+            <input
+              id="adm-biz-addr"
+              maxLength={200}
+              placeholder="Ej. Calle 60 #123, Centro, Mérida"
+              value={bizAddress}
+              onChange={(e) => setBizAddress(e.target.value)}
+              className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="adm-biz-rel" className="mb-1 block text-sm font-medium text-slate-700">Mensaje de cercanía en pantalla de bloqueo (máx. 120 caracteres)</label>
+            <input
+              id="adm-biz-rel"
+              maxLength={120}
+              placeholder="¡Estás cerca! Muestra tu tarjeta Kupo para sumar sellos"
+              value={bizRelevantText}
+              onChange={(e) => setBizRelevantText(e.target.value)}
+              className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-end gap-4">
+            <div>
+              <label htmlFor="adm-biz-color" className="mb-1 block text-sm font-medium text-slate-700">Color de marca del pase (#RRGGBB)</label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="adm-biz-color"
+                  type="color"
+                  value={/^#[0-9A-Fa-f]{6}$/.test(bizBrandColor) ? bizBrandColor : '#0F766E'}
+                  onChange={(e) => setBizBrandColor(e.target.value.toUpperCase())}
+                  className="h-11 w-14 cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+                />
+                <input
+                  type="text"
+                  aria-label="Código hexadecimal del color de marca"
+                  value={bizBrandColor}
+                  onChange={(e) => setBizBrandColor(e.target.value.toUpperCase())}
+                  placeholder="#0F766E"
+                  className="min-h-[44px] w-32 rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" className="min-h-[44px] rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+            Guardar ubicación y apariencia
+          </button>
+        </form>
       )}
 
       {/* TAB: EQUIPO DE RECEPCIÓN (RF03) */}
