@@ -153,6 +153,29 @@ func TestLoadFromEnv(t *testing.T) {
 			},
 			wantErr: config.ErrInvalidGoogleWalletOrigins,
 		},
+		{
+			name: "s3 bucket rejects path traversal",
+			env: map[string]string{
+				"DATABASE_URL": "postgres://localhost/kupo",
+				"JWT_SECRET":   "0123456789abcdef0123456789abcdef",
+				"S3_BUCKET":    "../bad/bucket",
+			},
+			wantErr: config.ErrInvalidS3Config,
+		},
+		{
+			name: "s3 endpoint rejects metadata IP in production",
+			env: map[string]string{
+				"ENV":                  "production",
+				"DATABASE_URL":         "postgres://localhost/kupo",
+				"JWT_SECRET":           "0123456789abcdef0123456789abcdef",
+				"S3_ENDPOINT":          "https://169.254.169.254",
+				"S3_BUCKET":            "kupo-media",
+				"S3_ACCESS_KEY_ID":     "key",
+				"S3_SECRET_ACCESS_KEY": "secret",
+				"S3_PUBLIC_BASE_URL":   "https://pub.r2.dev",
+			},
+			wantErr: config.ErrInvalidS3Config,
+		},
 	}
 
 	for _, tc := range tests {

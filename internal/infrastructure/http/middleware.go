@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -17,11 +18,12 @@ import (
 )
 
 const (
-	accessCookieName   = "kupo_access"
-	refreshCookieName  = "kupo_refresh"
-	maxRateBuckets     = 10000
-	applePassKitPrefix = "/api/v1/wallet/apple/v1/"
-	internalJobsPrefix = "/api/v1/internal/jobs/"
+	accessCookieName     = "kupo_access"
+	refreshCookieName    = "kupo_refresh"
+	maxRateBuckets       = 10000
+	applePassKitPrefix   = "/api/v1/wallet/apple/v1/"
+	internalJobsPrefix   = "/api/v1/internal/jobs/"
+	businessAssetsPrefix = "/api/v1/admin/business/assets/"
 )
 
 type claimsCtxKey struct{}
@@ -156,8 +158,14 @@ func csrfMiddleware(allowedOrigins []string, env string, logger *slog.Logger) fu
 				}
 
 				if r.ContentLength != 0 {
-					ct := r.Header.Get("Content-Type")
-					if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(ct)), "application/json") {
+					ct := strings.TrimSpace(r.Header.Get("Content-Type"))
+					mediaType, _, err := mime.ParseMediaType(ct)
+					if err != nil {
+						writeError(w, logger, errBadRequest)
+						return
+					}
+					allowMultipart := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, businessAssetsPrefix)
+					if mediaType != "application/json" && !(allowMultipart && mediaType == "multipart/form-data") {
 						writeError(w, logger, errBadRequest)
 						return
 					}

@@ -9,6 +9,7 @@ import (
 
 	"cupones-app/internal/application"
 	appauth "cupones-app/internal/application/auth"
+	appbusiness "cupones-app/internal/application/business"
 	appcustomer "cupones-app/internal/application/customer"
 	appwallet "cupones-app/internal/application/wallet"
 	domainauth "cupones-app/internal/domain/auth"
@@ -93,6 +94,10 @@ func mapError(err error) (status int, code, message string) {
 		return http.StatusConflict, "WALLET_DEVICE_LIMIT_REACHED", "maximum registered devices per pass reached"
 	case errors.Is(err, appwallet.ErrWalletProviderUnavailable):
 		return http.StatusServiceUnavailable, "WALLET_PROVIDER_UNAVAILABLE", "wallet provider is not configured"
+	case errors.Is(err, appbusiness.ErrStorageUnavailable):
+		return http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "object storage is not configured"
+	case errors.Is(err, appbusiness.ErrImageTooLarge):
+		return http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", err.Error()
 	case errors.Is(err, coupon.ErrCouponCodeAlreadyExists):
 		return http.StatusConflict, "COUPON_CODE_ALREADY_EXISTS", "coupon code already exists"
 	case errors.Is(err, appauth.ErrEmailAlreadyExists):
@@ -135,6 +140,9 @@ func isValidationError(err error) bool {
 		errors.Is(err, business.ErrInvalidTimezone) ||
 		errors.Is(err, business.ErrInvalidAddress) ||
 		errors.Is(err, business.ErrInvalidRelevantText) ||
+		errors.Is(err, business.ErrInvalidAssetKind) ||
+		errors.Is(err, appbusiness.ErrInvalidImage) ||
+		errors.Is(err, appbusiness.ErrImageDimensionsExceeded) ||
 		errors.Is(err, domainauth.ErrInvalidRole) ||
 		errors.Is(err, domainauth.ErrInvalidEmail) ||
 		errors.Is(err, domainauth.ErrInvalidStaffData) ||

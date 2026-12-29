@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Kupo API
-  version: 2.0.0
+  version: 2.1.0
   description: >-
     API REST multi-negocio para programas de lealtad por sellos/visitas y cupones de descuento o recompensa.
     La autenticación utiliza cookies `HttpOnly` (`kupo_access` y `kupo_refresh`).
@@ -490,7 +490,7 @@ paths:
       summary: Portal consolidado del Cliente (RF11)
       responses:
         "200":
-          description: QR personal, tarjetas de sellos, cupones personales + públicos, historial y banderas apple_wallet_enabled / google_wallet_enabled
+          description: QR personal, tarjetas de sellos (con LogoURL y BrandColor del negocio), cupones personales + públicos, historial y banderas apple_wallet_enabled / google_wallet_enabled
 
   /api/v1/auth/forgot-password:
     post:
@@ -537,10 +537,10 @@ paths:
     get:
       tags: [Admin]
       security: [{ cookieAuth: [] }]
-      summary: Consultar ubicación principal y color de marca del pase (RF14)
+      summary: Consultar ubicación principal, marca y URLs de imágenes del negocio (RF14, RF20)
       responses:
         "200":
-          description: Perfil extendido del negocio
+          description: Perfil extendido del negocio incluyendo logo_url, hero_image_url y storage_enabled
     put:
       tags: [Admin]
       security: [{ cookieAuth: [] }]
@@ -562,6 +562,60 @@ paths:
           description: Ubicación y marca actualizadas
         "422":
           description: Coordenadas, texto o color inválidos
+
+  /api/v1/admin/business/assets/{kind}:
+    post:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Subir y optimizar imagen de marca (logo o banner hero) en S3/R2 (RF20)
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [logo, hero]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Imagen PNG o JPEG de máximo 2 MiB
+      responses:
+        "200":
+          description: Imagen procesada, almacenada con caché inmutable y perfil actualizado
+        "413":
+          description: Archivo excede el límite máximo de 2 MiB
+        "422":
+          description: Tipo de asset inválido, formato distinto a PNG/JPEG o dimensiones superiores a 4096x4096
+        "429":
+          description: Límite de subidas por minuto excedido
+        "503":
+          description: Almacenamiento S3/R2 no configurado en el servidor
+    delete:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Eliminar imagen de marca (logo o banner hero) del negocio (RF20)
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [logo, hero]
+      responses:
+        "200":
+          description: Imagen eliminada del perfil y del almacenamiento S3/R2
+        "422":
+          description: Tipo de asset inválido
+        "503":
+          description: Almacenamiento S3/R2 no configurado en el servidor
 
   /api/v1/customer/wallet/apple/{business_id}:
     post:

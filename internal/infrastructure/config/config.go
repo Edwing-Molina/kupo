@@ -5,12 +5,16 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
+
+var s3BucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
 var (
 	// ErrMissingDatabaseURL indica que DATABASE_URL no está configurada.
@@ -29,6 +33,8 @@ var (
 	ErrInvalidPublicAPIURL = errors.New("PUBLIC_API_URL must be a valid https URL in production when Apple Wallet is enabled")
 	// ErrInvalidGoogleWalletOrigins indica que ALLOWED_ORIGINS/APP_BASE_URL es inválido para Google Wallet en producción.
 	ErrInvalidGoogleWalletOrigins = errors.New("Google Wallet requires explicit https ALLOWED_ORIGINS without wildcards in production")
+	// ErrInvalidS3Config indica parámetros S3/R2 inválidos o inseguros en producción (RNF13).
+	ErrInvalidS3Config = errors.New("invalid S3 object storage configuration")
 )
 
 const (
@@ -73,10 +79,28 @@ type Config struct {
 	// Google Wallet (RF16, RF18)
 	GoogleWalletIssuerID string
 	GoogleWalletSAJSON   string
+	GoogleWalletLogoURL  string
 
 	// Internal expiry alerts job (RF19)
 	WalletExpiryAlertWindow time.Duration
 	InternalJobSecret       string
+
+	// Object Storage S3 / Cloudflare R2 (RF20)
+	S3Endpoint        string
+	S3Region          string
+	S3Bucket          string
+	S3AccessKeyID     string
+	S3SecretAccessKey string
+	S3PublicBaseURL   string
+}
+
+// S3Configured indica si todas las credenciales requeridas para Object Storage S3/R2 están presentes.
+func (c Config) S3Configured() bool {
+	return c.S3Endpoint != "" &&
+		c.S3Bucket != "" &&
+		c.S3AccessKeyID != "" &&
+		c.S3SecretAccessKey != "" &&
+		c.S3PublicBaseURL != ""
 }
 
 // AppleWalletConfigured indica si todas las credenciales requeridas para emitir .pkpass están presentes.
@@ -203,8 +227,19 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 		AppleAPNsSandbox:        strings.EqualFold(get("APPLE_APNS_SANDBOX", "false"), "true"),
 		GoogleWalletIssuerID:    get("GOOGLE_WALLET_ISSUER_ID", ""),
 		GoogleWalletSAJSON:      get("GOOGLE_WALLET_SA_JSON", ""),
+		GoogleWalletLogoURL:     get("GOOGLE_WALLET_LOGO_URL", ""),
 		WalletExpiryAlertWindow: expiryWindow,
 		InternalJobSecret:       internalJobSecret,
+		S3Endpoint:              strings.TrimRight(get("S3_ENDPOINT", ""), "/"),
+		S3Region:                get("S3_REGION", "auto"),
+		S3Bucket:                get("S3_BUCKET", ""),
+		S3AccessKeyID:           get("S3_ACCESS_KEY_ID", ""),
+		S3SecretAccessKey:       get("S3_SECRET_ACCESS_KEY", ""),
+		S3PublicBaseURL:         strings.TrimRight(get("S3_PUBLIC_BASE_URL", ""), "/"),
+	}
+
+	if cfg.S3Bucket != "" && !s3BucketPattern.MatchString(cfg.S3Bucket) {
+		return Config{}, ErrInvalidS3Config
 	}
 
 	if env == "production" {
@@ -214,9 +249,43 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 		if cfg.GoogleWalletConfigured() && !validProdOrigins(cfg.AllowedOrigins) {
 			return Config{}, ErrInvalidGoogleWalletOrigins
 		}
+		if cfg.GoogleWalletLogoURL != "" && !isSafeProdHTTPSURL(cfg.GoogleWalletLogoURL, false) {
+			return Config{}, ErrInvalidS3Config
+		}
+		if cfg.S3Configured() {
+			if !isSafeProdHTTPSURL(cfg.S3Endpoint, true) || !isSafeProdHTTPSURL(cfg.S3PublicBaseURL, false) {
+				return Config{}, ErrInvalidS3Config
+			}
+		}
 	}
 
 	return cfg, nil
+}
+
+func isSafeProdHTTPSURL(raw string, rejectInternalHost bool) bool {
+	if strings.Contains(raw, "*") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
+		return false
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if rejectInternalHost {
+		host := strings.ToLower(u.Hostname())
+		if host == "localhost" || host == "metadata.google.internal" || strings.HasSuffix(host, ".internal") {
+			return false
+		}
+		if addr, err := netip.ParseAddr(host); err == nil {
+			a := addr.Unmap()
+			if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsUnspecified() {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func equalSecretHash(a, b string) bool {

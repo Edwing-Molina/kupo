@@ -24,8 +24,10 @@ import (
 	"cupones-app/internal/infrastructure/config"
 	infraemail "cupones-app/internal/infrastructure/email"
 	infrahttp "cupones-app/internal/infrastructure/http"
+	"cupones-app/internal/infrastructure/media"
 	"cupones-app/internal/infrastructure/postgres"
 	"cupones-app/internal/infrastructure/security"
+	"cupones-app/internal/infrastructure/storage"
 	infrawallet "cupones-app/internal/infrastructure/wallet"
 	"cupones-app/internal/infrastructure/wallet/apple"
 	"cupones-app/internal/infrastructure/wallet/google"
@@ -152,6 +154,8 @@ func run(logger *slog.Logger) error {
 			IssuerID:           cfg.GoogleWalletIssuerID,
 			ServiceAccountJSON: cfg.GoogleWalletSAJSON,
 			Origins:            origins,
+			LogoURL:            cfg.GoogleWalletLogoURL,
+			AppBaseURL:         cfg.AppBaseURL,
 		}, clk)
 		if err != nil {
 			logger.Warn("google wallet client initialization failed; provider disabled", "err", err)
@@ -184,6 +188,22 @@ func run(logger *slog.Logger) error {
 	authSvc := appauth.NewService(txMgr, bizRepo, staffRepo, refreshRepo, hasher, clk, idGen)
 	sessionSvc := appauth.NewSessionService(txMgr, staffRepo, custRepo, refreshRepo, hasher, jwtMgr, clk, idGen, security.RefreshTokenTTL)
 	businessProfileSvc := appbusiness.NewProfileService(bizRepo, walletSvc)
+	if cfg.S3Configured() {
+		s3Client, err := storage.NewS3Client(storage.S3Config{
+			Endpoint:      cfg.S3Endpoint,
+			Region:        cfg.S3Region,
+			Bucket:        cfg.S3Bucket,
+			AccessKeyID:   cfg.S3AccessKeyID,
+			SecretKey:     cfg.S3SecretAccessKey,
+			PublicBaseURL: cfg.S3PublicBaseURL,
+		}, clk)
+		if err != nil {
+			logger.Warn("s3 object storage initialization failed; asset uploads disabled", "err", err)
+		} else {
+			businessProfileSvc.SetAssetDependencies(s3Client, media.NewProcessor(), logger)
+			logger.Info("s3 object storage enabled", "bucket", cfg.S3Bucket, "region", cfg.S3Region)
+		}
+	}
 	customerSvc := appcustomer.NewService(txMgr, custRepo, custRepo, hasher, clk, idGen)
 	loyaltySvc := apployalty.NewService(txMgr, bizRepo, loyaltyRepo, loyaltyRepo, couponRepo, custRepo, clk, idGen, tokGen)
 	loyaltySvc.SetWalletNotifier(walletSvc)

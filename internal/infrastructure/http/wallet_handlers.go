@@ -20,10 +20,12 @@ import (
 )
 
 const (
-	maxPassKitLogBodyBytes = 16 * 1024 // 16 KiB (RF17 / SEC-03)
-	maxPassKitLogEntries   = 20
-	maxPassKitLogEntrySize = 512
-	maxInternalJobBodySize = 4 * 1024 // 4 KiB (RF19 / SEC-05)
+	maxPassKitLogBodyBytes   = 16 * 1024 // 16 KiB (RF17 / SEC-03)
+	maxPassKitLogEntries     = 20
+	maxPassKitLogEntrySize   = 512
+	maxInternalJobBodySize   = 4 * 1024            // 4 KiB (RF19 / SEC-05)
+	maxAssetFileBytes        = 2 << 20             // 2 MiB exactos por imagen (RF20 / ADR 0009)
+	maxAssetMultipartBodyLen = (2 << 20) + 64*1024 // 2 MiB + 64 KiB overhead multipart
 )
 
 // --- Perfil, Ubicación y Marca del Negocio (RF14) ---
@@ -41,7 +43,7 @@ func (h *apiHandler) handleGetBusinessProfile(w http.ResponseWriter, r *http.Req
 		writeError(w, h.logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, formatBusinessProfileResponse(b))
+	writeJSON(w, http.StatusOK, h.formatBusinessProfileResponse(b))
 }
 
 func (h *apiHandler) handleUpdateBusinessProfile(w http.ResponseWriter, r *http.Request) {
@@ -87,10 +89,100 @@ func (h *apiHandler) handleUpdateBusinessProfile(w http.ResponseWriter, r *http.
 		writeError(w, h.logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, formatBusinessProfileResponse(b))
+	writeJSON(w, http.StatusOK, h.formatBusinessProfileResponse(b))
 }
 
-func formatBusinessProfileResponse(b *domainbusiness.Business) map[string]any {
+// handleUploadBusinessAsset recibe y optimiza logo/hero en memoria vía MultipartReader (cero /tmp, RF20).
+func (h *apiHandler) handleUploadBusinessAsset(w http.ResponseWriter, r *http.Request) {
+	if h.businessProfileSvc == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorEnvelope{
+			Error: errorBody{Code: "UNAVAILABLE", Message: "business profile service is not configured"},
+		})
+		return
+	}
+	if !h.businessProfileSvc.StorageEnabled() {
+		writeError(w, h.logger, appbusiness.ErrStorageUnavailable)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxAssetMultipartBodyLen)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		writeError(w, h.logger, errBadRequest)
+		return
+	}
+
+	var fileBytes []byte
+	foundFile := false
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				writeError(w, h.logger, appbusiness.ErrImageTooLarge)
+				return
+			}
+			writeError(w, h.logger, errBadRequest)
+			return
+		}
+		if part.FormName() != "file" {
+			_ = part.Close()
+			continue
+		}
+		foundFile = true
+		data, readErr := io.ReadAll(io.LimitReader(part, maxAssetFileBytes+1))
+		_ = part.Close()
+		if readErr != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(readErr, &maxErr) {
+				writeError(w, h.logger, appbusiness.ErrImageTooLarge)
+				return
+			}
+			writeError(w, h.logger, errBadRequest)
+			return
+		}
+		if len(data) > maxAssetFileBytes {
+			writeError(w, h.logger, appbusiness.ErrImageTooLarge)
+			return
+		}
+		fileBytes = data
+		break
+	}
+	if !foundFile || len(fileBytes) == 0 {
+		writeError(w, h.logger, errBadRequest)
+		return
+	}
+
+	claims, _ := claimsFromContext(r.Context())
+	b, err := h.businessProfileSvc.UploadAsset(r.Context(), claims.BusinessID, r.PathValue("kind"), fileBytes)
+	if err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.formatBusinessProfileResponse(b))
+}
+
+// handleDeleteBusinessAsset elimina el logo o hero del negocio en BD y best-effort en R2/S3 (RF20).
+func (h *apiHandler) handleDeleteBusinessAsset(w http.ResponseWriter, r *http.Request) {
+	if h.businessProfileSvc == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorEnvelope{
+			Error: errorBody{Code: "UNAVAILABLE", Message: "business profile service is not configured"},
+		})
+		return
+	}
+	claims, _ := claimsFromContext(r.Context())
+	b, err := h.businessProfileSvc.DeleteAsset(r.Context(), claims.BusinessID, r.PathValue("kind"))
+	if err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.formatBusinessProfileResponse(b))
+}
+
+func (h *apiHandler) formatBusinessProfileResponse(b *domainbusiness.Business) map[string]any {
 	var (
 		lat, lng *float64
 		addr     string
@@ -106,16 +198,29 @@ func formatBusinessProfileResponse(b *domainbusiness.Business) map[string]any {
 		addr = b.Location.Address
 		relText = b.Location.RelevantText
 	}
+	var logoURL, heroURL *string
+	if b.LogoURL != "" {
+		v := b.LogoURL
+		logoURL = &v
+	}
+	if b.HeroImageURL != "" {
+		v := b.HeroImageURL
+		heroURL = &v
+	}
+	storageEnabled := h.businessProfileSvc != nil && h.businessProfileSvc.StorageEnabled()
 	return map[string]any{
-		"business_id":   b.ID,
-		"name":          b.Name,
-		"currency":      b.Currency,
-		"timezone":      b.Timezone,
-		"latitude":      lat,
-		"longitude":     lng,
-		"address":       addr,
-		"relevant_text": relText,
-		"brand_color":   b.BrandColor.String(),
+		"business_id":     b.ID,
+		"name":            b.Name,
+		"currency":        b.Currency,
+		"timezone":        b.Timezone,
+		"latitude":        lat,
+		"longitude":       lng,
+		"address":         addr,
+		"relevant_text":   relText,
+		"brand_color":     b.BrandColor.String(),
+		"logo_url":        logoURL,
+		"hero_image_url":  heroURL,
+		"storage_enabled": storageEnabled,
 	}
 }
 

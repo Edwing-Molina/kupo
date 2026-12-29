@@ -29,6 +29,7 @@ import (
 const (
 	defaultWalletAPIBaseURL = "https://walletobjects.googleapis.com/walletobjects/v1"
 	defaultOAuthTokenURL    = "https://oauth2.googleapis.com/token"
+	defaultGoogleLogoURL    = "https://www.gstatic.com/images/branding/product/2x/wallet_96dp.png"
 	walletIssuerScope       = "https://www.googleapis.com/auth/wallet_object.issuer"
 	saveURLPrefix           = "https://pay.google.com/gp/v/save/"
 	googleHTTPTimeout       = 5 * time.Second
@@ -49,6 +50,10 @@ type ClientConfig struct {
 	IssuerID           string
 	ServiceAccountJSON string
 	Origins            []string
+	// LogoURL es la imagen pública HTTPS (PNG/JPG) de respaldo para LoyaltyClass.programLogo.
+	LogoURL string
+	// AppBaseURL se utiliza para incluir enlace al portal Kupo en linksModuleData si usa https://.
+	AppBaseURL string
 	// APIBaseURLOverride y TokenURLOverride solo se usan en pruebas unitarias (httptest).
 	APIBaseURLOverride string
 	TokenURLOverride   string
@@ -66,6 +71,8 @@ type Client struct {
 	clientEmail string
 	privKey     *rsa.PrivateKey
 	origins     []string
+	logoURL     string
+	appBaseURL  string
 	apiBaseURL  string
 	tokenURL    string
 	httpClient  *http.Client
@@ -106,6 +113,11 @@ func NewClient(cfg ClientConfig, clk clock.Clock) (*Client, error) {
 		tokenURL = strings.TrimSpace(cfg.TokenURLOverride)
 	}
 
+	logoURL := strings.TrimSpace(cfg.LogoURL)
+	if logoURL == "" || !strings.HasPrefix(strings.ToLower(logoURL), "https://") {
+		logoURL = defaultGoogleLogoURL
+	}
+
 	originsCopy := append([]string(nil), cfg.Origins...)
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
@@ -116,6 +128,8 @@ func NewClient(cfg ClientConfig, clk clock.Clock) (*Client, error) {
 		clientEmail: strings.TrimSpace(sa.ClientEmail),
 		privKey:     privKey,
 		origins:     originsCopy,
+		logoURL:     logoURL,
+		appBaseURL:  strings.TrimRight(strings.TrimSpace(cfg.AppBaseURL), "/"),
 		apiBaseURL:  apiBase,
 		tokenURL:    tokenURL,
 		httpClient: &http.Client{
@@ -129,15 +143,44 @@ func NewClient(cfg ClientConfig, clk clock.Clock) (*Client, error) {
 // IssuerID retorna el Issuer ID configurado en Google Pay & Wallet Console.
 func (c *Client) IssuerID() string { return c.issuerID }
 
-// SyncLoyaltyClass realiza upsert (PATCH -> fallback POST en 404) de la LoyaltyClass del negocio.
+// SyncLoyaltyClass realiza upsert completo (PUT -> fallback POST en 404) de la LoyaltyClass del negocio (ADR 0009).
 func (c *Client) SyncLoyaltyClass(ctx context.Context, classID string, snapshot domainwallet.PassSnapshot) error {
 	snap := domainwallet.NormalizeSnapshot(snapshot)
+	logoURI := c.logoURL
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(snap.LogoURL)), "https://") {
+		logoURI = strings.TrimSpace(snap.LogoURL)
+	}
+
 	payload := map[string]any{
 		"id":                 classID,
 		"issuerName":         snap.BusinessName,
 		"programName":        fmt.Sprintf("Sellos %s — Kupo", snap.BusinessName),
 		"hexBackgroundColor": snap.BrandColor.String(),
 		"reviewStatus":       "UNDER_REVIEW",
+		"programLogo": map[string]any{
+			"sourceUri": map[string]any{
+				"uri": logoURI,
+			},
+			"contentDescription": map[string]any{
+				"defaultValue": map[string]any{
+					"language": "es",
+					"value":    snap.BusinessName,
+				},
+			},
+		},
+	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(snap.HeroImageURL)), "https://") {
+		payload["heroImage"] = map[string]any{
+			"sourceUri": map[string]any{
+				"uri": strings.TrimSpace(snap.HeroImageURL),
+			},
+			"contentDescription": map[string]any{
+				"defaultValue": map[string]any{
+					"language": "es",
+					"value":    snap.BusinessName,
+				},
+			},
+		}
 	}
 	if snap.Location != nil && snap.Location.Coordinates != nil {
 		payload["locations"] = []map[string]any{
@@ -147,7 +190,7 @@ func (c *Client) SyncLoyaltyClass(ctx context.Context, classID string, snapshot 
 			},
 		}
 	}
-	return c.upsertResource(ctx, "/loyaltyClass", classID, payload)
+	return c.upsertResource(ctx, http.MethodPut, "/loyaltyClass", classID, payload)
 }
 
 // SyncLoyaltyObject realiza upsert (PATCH -> fallback POST en 404) del LoyaltyObject del cliente.
@@ -187,6 +230,27 @@ func (c *Client) SyncLoyaltyObject(ctx context.Context, classID, objectID string
 		}
 	}
 
+	couponsText := fmt.Sprintf("%d disponibles", len(snap.ActiveCoupons))
+	if len(snap.ActiveCoupons) == 1 {
+		couponsText = "1 disponible"
+	}
+
+	var uris []map[string]any
+	if strings.HasPrefix(strings.ToLower(c.appBaseURL), "https://") {
+		uris = append(uris, map[string]any{
+			"uri":         c.appBaseURL + "/app",
+			"description": "Ver mis cupones en Kupo",
+			"id":          "kupo_portal",
+		})
+	}
+	if snap.Location != nil && snap.Location.Coordinates != nil {
+		uris = append(uris, map[string]any{
+			"uri":         fmt.Sprintf("https://www.google.com/maps/search/?api=1&query=%.6f,%.6f", snap.Location.Coordinates.Latitude, snap.Location.Coordinates.Longitude),
+			"description": "Cómo llegar al local",
+			"id":          "business_maps",
+		})
+	}
+
 	payload := map[string]any{
 		"id":          objectID,
 		"classId":     classID,
@@ -204,9 +268,20 @@ func (c *Client) SyncLoyaltyObject(ctx context.Context, classID, objectID string
 				"string": fmt.Sprintf("%d / %d", snap.ActiveStamps, snap.StampsGoal),
 			},
 		},
+		"secondaryLoyaltyPoints": map[string]any{
+			"label": "Cupones",
+			"balance": map[string]any{
+				"string": couponsText,
+			},
+		},
 		"textModulesData": textModules,
 	}
-	return c.upsertResource(ctx, "/loyaltyObject", objectID, payload)
+	if len(uris) > 0 {
+		payload["linksModuleData"] = map[string]any{"uris": uris}
+	} else {
+		payload["linksModuleData"] = map[string]any{"uris": []any{}}
+	}
+	return c.upsertResource(ctx, http.MethodPatch, "/loyaltyObject", objectID, payload)
 }
 
 // AddMessage envía una notificación push nativa TEXT_AND_NOTIFY al LoyaltyObject.
@@ -219,7 +294,7 @@ func (c *Client) AddMessage(ctx context.Context, objectID, header, body string) 
 		},
 	}
 	endpoint := fmt.Sprintf("%s/loyaltyObject/%s/addMessage", c.apiBaseURL, url.PathEscape(objectID))
-	status, err := c.doJSON(ctx, http.MethodPost, endpoint, payload)
+	status, respBody, err := c.doJSON(ctx, http.MethodPost, endpoint, payload)
 	if err != nil {
 		return err
 	}
@@ -227,7 +302,7 @@ func (c *Client) AddMessage(ctx context.Context, objectID, header, body string) 
 		return ErrGoogleQuotaRateLimited
 	}
 	if status < 200 || status >= 300 {
-		return fmt.Errorf("google addMessage status %d", status)
+		return fmt.Errorf("google addMessage status %d: %s", status, respBody)
 	}
 	return nil
 }
@@ -260,9 +335,9 @@ func (c *Client) SignSaveURL(objectID string) (string, error) {
 	return saveURLPrefix + signed, nil
 }
 
-func (c *Client) upsertResource(ctx context.Context, resourcePath, id string, payload map[string]any) error {
-	patchURL := fmt.Sprintf("%s%s/%s", c.apiBaseURL, resourcePath, url.PathEscape(id))
-	status, err := c.doJSON(ctx, http.MethodPatch, patchURL, payload)
+func (c *Client) upsertResource(ctx context.Context, updateMethod, resourcePath, id string, payload map[string]any) error {
+	updateURL := fmt.Sprintf("%s%s/%s", c.apiBaseURL, resourcePath, url.PathEscape(id))
+	status, body, err := c.doJSON(ctx, updateMethod, updateURL, payload)
 	if err != nil {
 		return err
 	}
@@ -270,45 +345,45 @@ func (c *Client) upsertResource(ctx context.Context, resourcePath, id string, pa
 		return nil
 	}
 	if status != http.StatusNotFound {
-		return fmt.Errorf("google wallet patch %s returned status %d", resourcePath, status)
+		return fmt.Errorf("google wallet %s %s returned status %d: %s", strings.ToLower(updateMethod), resourcePath, status, body)
 	}
 
 	postURL := fmt.Sprintf("%s%s", c.apiBaseURL, resourcePath)
-	postStatus, err := c.doJSON(ctx, http.MethodPost, postURL, payload)
+	postStatus, postBody, err := c.doJSON(ctx, http.MethodPost, postURL, payload)
 	if err != nil {
 		return err
 	}
 	if postStatus >= 200 && postStatus < 300 {
 		return nil
 	}
-	return fmt.Errorf("google wallet post %s returned status %d", resourcePath, postStatus)
+	return fmt.Errorf("google wallet post %s returned status %d: %s", resourcePath, postStatus, postBody)
 }
 
-func (c *Client) doJSON(ctx context.Context, method, endpoint string, payload any) (int, error) {
+func (c *Client) doJSON(ctx context.Context, method, endpoint string, payload any) (int, string, error) {
 	token, err := c.getAccessToken(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("google oauth token: %w", err)
+		return 0, "", fmt.Errorf("google oauth token: %w", err)
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(raw))
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-	}()
-	return resp.StatusCode, nil
+	defer func() { _ = resp.Body.Close() }()
+
+	snippetBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	return resp.StatusCode, strings.TrimSpace(string(snippetBytes)), nil
 }
 
 func (c *Client) getAccessToken(ctx context.Context) (string, error) {

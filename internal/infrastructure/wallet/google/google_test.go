@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -53,7 +54,12 @@ func TestGoogleWalletClient_Upsert_AddMessage_AndSkinnyJWT(t *testing.T) {
 
 	saJSON, pubKey := makeTestServiceAccount(t)
 
-	var oauthCalls, patchCalls, postCalls, msgCalls int32
+	var (
+		oauthCalls, patchCalls, postCalls, msgCalls int32
+		mu                                          sync.Mutex
+		classPayloads                               []map[string]any
+		objectPayloads                              []map[string]any
+	)
 	oauthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		atomic.AddInt32(&oauthCalls, 1)
 		w.Header().Set("Content-Type", "application/json")
@@ -78,7 +84,9 @@ func TestGoogleWalletClient_Upsert_AddMessage_AndSkinnyJWT(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		if r.Method == http.MethodPatch {
+		var bodyMap map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&bodyMap)
+		if r.Method == http.MethodPatch || r.Method == http.MethodPut {
 			atomic.AddInt32(&patchCalls, 1)
 			// Return 404 to test fallback POST upsert.
 			w.WriteHeader(http.StatusNotFound)
@@ -86,6 +94,13 @@ func TestGoogleWalletClient_Upsert_AddMessage_AndSkinnyJWT(t *testing.T) {
 		}
 		if r.Method == http.MethodPost {
 			atomic.AddInt32(&postCalls, 1)
+			mu.Lock()
+			if strings.HasSuffix(r.URL.Path, "/loyaltyClass") {
+				classPayloads = append(classPayloads, bodyMap)
+			} else if strings.HasSuffix(r.URL.Path, "/loyaltyObject") {
+				objectPayloads = append(objectPayloads, bodyMap)
+			}
+			mu.Unlock()
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -97,6 +112,7 @@ func TestGoogleWalletClient_Upsert_AddMessage_AndSkinnyJWT(t *testing.T) {
 		IssuerID:           "3388001",
 		ServiceAccountJSON: saJSON,
 		Origins:            []string{"https://kupo.pages.dev"},
+		AppBaseURL:         "https://kupo.pages.dev",
 		APIBaseURLOverride: apiSrv.URL,
 		TokenURLOverride:   oauthSrv.URL,
 	}, fixedClock{now: time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)})
@@ -110,6 +126,8 @@ func TestGoogleWalletClient_Upsert_AddMessage_AndSkinnyJWT(t *testing.T) {
 		BusinessID:      "biz-1",
 		BusinessName:    "Café Kupo",
 		BrandColor:      vo.DefaultBrandColor(),
+		LogoURL:         "https://pub.r2.dev/businesses/biz-1/logo-abc.jpg",
+		HeroImageURL:    "https://pub.r2.dev/businesses/biz-1/hero-def.jpg",
 		Location:        loc,
 		CustomerID:      "cust-1",
 		CustomerName:    "Ana",
@@ -135,7 +153,62 @@ func TestGoogleWalletClient_Upsert_AddMessage_AndSkinnyJWT(t *testing.T) {
 		t.Fatalf("expected OAuth token cached (1 call), got %d", oauthCalls)
 	}
 	if atomic.LoadInt32(&patchCalls) != 2 || atomic.LoadInt32(&postCalls) != 2 {
-		t.Fatalf("expected 2 PATCH -> 404 -> 2 POST upserts, got %d/%d", patchCalls, postCalls)
+		t.Fatalf("expected 2 PATCH/PUT -> 404 -> 2 POST upserts, got %d/%d", patchCalls, postCalls)
+	}
+
+	// Verify LoyaltyClass JSON payload contains custom programLogo and heroImage (RF16 / C7).
+	mu.Lock()
+	if len(classPayloads) != 1 || len(objectPayloads) != 1 {
+		mu.Unlock()
+		t.Fatalf("expected 1 class payload and 1 object payload, got %d/%d", len(classPayloads), len(objectPayloads))
+	}
+	cls := classPayloads[0]
+	obj := objectPayloads[0]
+	mu.Unlock()
+
+	logoURI := cls["programLogo"].(map[string]any)["sourceUri"].(map[string]any)["uri"].(string)
+	if logoURI != snap.LogoURL {
+		t.Fatalf("programLogo URI = %q, want %q", logoURI, snap.LogoURL)
+	}
+	heroURI := cls["heroImage"].(map[string]any)["sourceUri"].(map[string]any)["uri"].(string)
+	if heroURI != snap.HeroImageURL {
+		t.Fatalf("heroImage URI = %q, want %q", heroURI, snap.HeroImageURL)
+	}
+
+	// Verify LoyaltyObject JSON payload contains secondaryLoyaltyPoints and linksModuleData (portal + maps).
+	secBal := obj["secondaryLoyaltyPoints"].(map[string]any)["balance"].(map[string]any)["string"].(string)
+	if secBal != "1 disponible" {
+		t.Fatalf("secondaryLoyaltyPoints balance = %q, want %q", secBal, "1 disponible")
+	}
+	uris := obj["linksModuleData"].(map[string]any)["uris"].([]any)
+	if len(uris) != 2 {
+		t.Fatalf("expected 2 linksModuleData URIs (portal + maps), got %d: %+v", len(uris), uris)
+	}
+	gotPortal := uris[0].(map[string]any)["uri"].(string)
+	gotMaps := uris[1].(map[string]any)["uri"].(string)
+	if gotPortal != "https://kupo.pages.dev/app" {
+		t.Fatalf("portal link = %q, want https://kupo.pages.dev/app", gotPortal)
+	}
+	if gotMaps != "https://www.google.com/maps/search/?api=1&query=20.967370,-89.592586" {
+		t.Fatalf("maps link = %q, unexpected", gotMaps)
+	}
+
+	// Verify SyncLoyaltyClass fallback when LogoURL & HeroImageURL are cleared.
+	snapNoAssets := snap
+	snapNoAssets.LogoURL = ""
+	snapNoAssets.HeroImageURL = ""
+	if err := client.SyncLoyaltyClass(context.Background(), classID, snapNoAssets); err != nil {
+		t.Fatalf("SyncLoyaltyClass without assets: %v", err)
+	}
+	mu.Lock()
+	clsFallback := classPayloads[1]
+	mu.Unlock()
+	fallbackLogo := clsFallback["programLogo"].(map[string]any)["sourceUri"].(map[string]any)["uri"].(string)
+	if !strings.HasPrefix(fallbackLogo, "https://www.gstatic.com/") {
+		t.Fatalf("expected gstatic fallback logo when business logo empty, got %q", fallbackLogo)
+	}
+	if _, hasHero := clsFallback["heroImage"]; hasHero {
+		t.Fatalf("expected heroImage omitted when business hero empty, got %+v", clsFallback["heroImage"])
 	}
 
 	// AddMessage 200 OK then 429 rate limited.

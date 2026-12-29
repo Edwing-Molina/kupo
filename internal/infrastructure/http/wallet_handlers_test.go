@@ -5,6 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,6 +25,7 @@ import (
 	"cupones-app/internal/domain/vo"
 	domainwallet "cupones-app/internal/domain/wallet"
 	infrahttp "cupones-app/internal/infrastructure/http"
+	"cupones-app/internal/infrastructure/media"
 	"cupones-app/internal/infrastructure/security"
 )
 
@@ -41,6 +46,14 @@ func (r *memBizProfileRepo) GetByID(_ context.Context, id string) (*business.Bus
 }
 
 func (r *memBizProfileRepo) UpdateProfile(_ context.Context, b *business.Business) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *b
+	r.items[b.ID] = &cp
+	return nil
+}
+
+func (r *memBizProfileRepo) UpdateAssets(_ context.Context, b *business.Business) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cp := *b
@@ -543,5 +556,223 @@ func TestRateLimiter_TrustedProxyHops_AntiSpoofing(t *testing.T) {
 	next.ServeHTTP(w2, r2)
 	if w2.Code != http.StatusTooManyRequests {
 		t.Fatalf("second req with spoofed left XFF and IPv4-mapped IPv6 should hit 429, got %d", w2.Code)
+	}
+}
+
+type fakeAssetStorageHTTP struct {
+	mu      sync.Mutex
+	objects map[string]struct {
+		ct, cc string
+		data   []byte
+	}
+	deleted []string
+}
+
+func (f *fakeAssetStorageHTTP) PutObject(_ context.Context, key, contentType, cacheControl string, body []byte) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.objects == nil {
+		f.objects = make(map[string]struct {
+			ct, cc string
+			data   []byte
+		})
+	}
+	f.objects[key] = struct {
+		ct, cc string
+		data   []byte
+	}{ct: contentType, cc: cacheControl, data: append([]byte(nil), body...)}
+	return "https://media.kupo.mx/" + key, nil
+}
+
+func (f *fakeAssetStorageHTTP) DeleteObject(_ context.Context, key string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleted = append(f.deleted, key)
+	delete(f.objects, key)
+	return nil
+}
+
+func makeTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: 15, G: 118, B: 110, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func newMultipartUpload(t *testing.T, field, filename string, payload []byte) (*bytes.Buffer, string) {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile(field, filename)
+	if err != nil {
+		t.Fatalf("CreateFormFile: %v", err)
+	}
+	if _, err := part.Write(payload); err != nil {
+		t.Fatalf("write part: %v", err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatalf("close multipart: %v", err)
+	}
+	return &body, mw.FormDataContentType()
+}
+
+func TestBusinessAssetsHTTP(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	clk := testClock{now: now}
+	jwtMgr, err := security.NewJWTManager("0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatalf("jwt mgr: %v", err)
+	}
+
+	bizID := "11111111-1111-1111-1111-111111111111"
+	adminID := "33333333-3333-3333-3333-333333333333"
+	biz, _ := business.New(bizID, "Café Kupo", "MXN", "America/Merida", now)
+	bizRepo := &memBizProfileRepo{items: map[string]*business.Business{bizID: biz}}
+	fakeS3 := &fakeAssetStorageHTTP{}
+	bizSvc := appbusiness.NewProfileService(bizRepo, nil)
+	bizSvc.SetAssetDependencies(fakeS3, media.NewProcessor(), nil)
+
+	router := infrahttp.NewRouter(infrahttp.RouterDeps{
+		Env:                "development",
+		Clock:              clk,
+		TokenVerifier:      jwtMgr,
+		StaffStatus:        stubStaffStatusHTTP{},
+		AuthService:        &appauth.Service{},
+		BusinessProfileSvc: bizSvc,
+		AllowedOrigins:     []string{"http://localhost:5173"},
+	})
+	adminJWT, _ := jwtMgr.SignAccessToken(domainauth.Claims{UserID: adminID, BusinessID: bizID, Role: domainauth.RoleAdmin}, now)
+
+	// 1. CSRF fail-closed on multipart upload without Origin or Sec-Fetch-Site
+	pngData := makeTestPNG(t, 400, 400)
+	b0, ct0 := newMultipartUpload(t, "file", "logo.png", pngData)
+	csrfReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/business/assets/logo", b0)
+	csrfReq.Header.Set("Content-Type", ct0)
+	csrfReq.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	csrfRec := httptest.NewRecorder()
+	router.ServeHTTP(csrfRec, csrfReq)
+	if csrfRec.Code != http.StatusForbidden {
+		t.Fatalf("multipart upload without Origin should return 403, got %d body=%s", csrfRec.Code, csrfRec.Body.String())
+	}
+
+	// 2. Upload logo PNG -> 200 OK + immutable Cache-Control
+	b1, ct1 := newMultipartUpload(t, "file", "logo.png", pngData)
+	upLogoReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/business/assets/logo", b1)
+	upLogoReq.Header.Set("Content-Type", ct1)
+	upLogoReq.Header.Set("Origin", "http://localhost:5173")
+	upLogoReq.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	upLogoRec := httptest.NewRecorder()
+	router.ServeHTTP(upLogoRec, upLogoReq)
+	if upLogoRec.Code != http.StatusOK {
+		t.Fatalf("POST /assets/logo status = %d, want 200, body=%s", upLogoRec.Code, upLogoRec.Body.String())
+	}
+	var profResp struct {
+		LogoURL        *string `json:"logo_url"`
+		HeroImageURL   *string `json:"hero_image_url"`
+		StorageEnabled bool    `json:"storage_enabled"`
+	}
+	_ = json.Unmarshal(upLogoRec.Body.Bytes(), &profResp)
+	if profResp.LogoURL == nil || !strings.HasPrefix(*profResp.LogoURL, "https://media.kupo.mx/businesses/"+bizID+"/logo-") || !profResp.StorageEnabled {
+		t.Fatalf("unexpected profile response after logo upload: %+v", profResp)
+	}
+
+	// 3. Upload hero PNG -> 200 OK (flattened to JPEG)
+	b2, ct2 := newMultipartUpload(t, "file", "hero.png", makeTestPNG(t, 600, 200))
+	upHeroReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/business/assets/hero", b2)
+	upHeroReq.Header.Set("Content-Type", ct2)
+	upHeroReq.Header.Set("Origin", "http://localhost:5173")
+	upHeroReq.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	upHeroRec := httptest.NewRecorder()
+	router.ServeHTTP(upHeroRec, upHeroReq)
+	if upHeroRec.Code != http.StatusOK {
+		t.Fatalf("POST /assets/hero status = %d, want 200, body=%s", upHeroRec.Code, upHeroRec.Body.String())
+	}
+	_ = json.Unmarshal(upHeroRec.Body.Bytes(), &profResp)
+	if profResp.HeroImageURL == nil || !strings.HasSuffix(*profResp.HeroImageURL, ".jpg") {
+		t.Fatalf("expected .jpg hero_image_url, got %+v", profResp.HeroImageURL)
+	}
+
+	// 4. Delete hero -> 200 OK and object deleted
+	delHeroReq := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/business/assets/hero", nil)
+	delHeroReq.Header.Set("Origin", "http://localhost:5173")
+	delHeroReq.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	delHeroRec := httptest.NewRecorder()
+	router.ServeHTTP(delHeroRec, delHeroReq)
+	if delHeroRec.Code != http.StatusOK {
+		t.Fatalf("DELETE /assets/hero status = %d, want 200, body=%s", delHeroRec.Code, delHeroRec.Body.String())
+	}
+	_ = json.Unmarshal(delHeroRec.Body.Bytes(), &profResp)
+	if profResp.HeroImageURL != nil {
+		t.Fatalf("expected hero_image_url nil after delete, got %v", *profResp.HeroImageURL)
+	}
+	if len(fakeS3.deleted) != 1 {
+		t.Fatalf("expected 1 DeleteObject call, got %d", len(fakeS3.deleted))
+	}
+
+	// 5. Reject SVG with 422
+	bSVG, ctSVG := newMultipartUpload(t, "file", "xss.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`))
+	svgReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/business/assets/logo", bSVG)
+	svgReq.Header.Set("Content-Type", ctSVG)
+	svgReq.Header.Set("Origin", "http://localhost:5173")
+	svgReq.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	svgRec := httptest.NewRecorder()
+	router.ServeHTTP(svgRec, svgReq)
+	if svgRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("SVG upload status = %d, want 422, body=%s", svgRec.Code, svgRec.Body.String())
+	}
+
+	// 6. Reject oversized > 2 MiB with 413
+	bBig, ctBig := newMultipartUpload(t, "file", "huge.png", bytes.Repeat([]byte{0x89}, 2*1024*1024+100))
+	bigReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/business/assets/logo", bBig)
+	bigReq.Header.Set("Content-Type", ctBig)
+	bigReq.Header.Set("Origin", "http://localhost:5173")
+	bigReq.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	bigRec := httptest.NewRecorder()
+	router.ServeHTTP(bigRec, bigReq)
+	if bigRec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized upload status = %d, want 413, body=%s", bigRec.Code, bigRec.Body.String())
+	}
+
+	// 7. Invalid kind -> 422
+	bBad, ctBad := newMultipartUpload(t, "file", "logo.png", pngData)
+	badKindReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/business/assets/avatar", bBad)
+	badKindReq.Header.Set("Content-Type", ctBad)
+	badKindReq.Header.Set("Origin", "http://localhost:5173")
+	badKindReq.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	badKindRec := httptest.NewRecorder()
+	router.ServeHTTP(badKindRec, badKindReq)
+	if badKindRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid kind status = %d, want 422", badKindRec.Code)
+	}
+
+	// 8. Unconfigured storage -> 503 STORAGE_UNAVAILABLE
+	noStorageRouter := infrahttp.NewRouter(infrahttp.RouterDeps{
+		Env:                "development",
+		Clock:              clk,
+		TokenVerifier:      jwtMgr,
+		StaffStatus:        stubStaffStatusHTTP{},
+		AuthService:        &appauth.Service{},
+		BusinessProfileSvc: appbusiness.NewProfileService(bizRepo, nil),
+		AllowedOrigins:     []string{"http://localhost:5173"},
+	})
+	bNoS3, ctNoS3 := newMultipartUpload(t, "file", "logo.png", pngData)
+	noS3Req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/business/assets/logo", bNoS3)
+	noS3Req.Header.Set("Content-Type", ctNoS3)
+	noS3Req.Header.Set("Origin", "http://localhost:5173")
+	noS3Req.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	noS3Rec := httptest.NewRecorder()
+	noStorageRouter.ServeHTTP(noS3Rec, noS3Req)
+	if noS3Rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured storage status = %d, want 503, body=%s", noS3Rec.Code, noS3Rec.Body.String())
 	}
 }
