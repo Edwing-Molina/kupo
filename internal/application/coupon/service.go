@@ -35,6 +35,12 @@ type BusinessLinker interface {
 	LinkCustomer(ctx context.Context, businessID, customerID string) error
 }
 
+// WalletNotifier notifica cambios de cupones a pases Wallet sin acoplar paquetes de aplicación.
+type WalletNotifier interface {
+	NotifyCustomerPassChanged(businessID, customerID, message string, notifyPush bool)
+	NotifyBusinessPassesChanged(businessID string, updateClassOnly bool)
+}
+
 // Service orquesta los casos de uso de cupones.
 type Service struct {
 	tx          application.TxManager
@@ -43,6 +49,12 @@ type Service struct {
 	linker      BusinessLinker
 	clk         clock.Clock
 	ids         clock.IDGenerator
+	wallet      WalletNotifier
+}
+
+// SetWalletNotifier inyecta opcionalmente el notificador de pases Wallet (RF18).
+func (s *Service) SetWalletNotifier(w WalletNotifier) {
+	s.wallet = w
 }
 
 // NewService construye el servicio de aplicación de cupones.
@@ -87,6 +99,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*domaincoupon.Cou
 		return nil, fmt.Errorf("generate coupon id: %w", err)
 	}
 
+	now := s.clk.Now().UTC()
 	c, err := domaincoupon.New(domaincoupon.CreateParams{
 		ID:                id,
 		BusinessID:        in.BusinessID,
@@ -101,13 +114,16 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*domaincoupon.Cou
 		MaxUses:           in.MaxUses,
 		StartsAt:          in.StartsAt,
 		ExpiresAt:         in.ExpiresAt,
-	}, s.clk.Now().UTC())
+	}, now)
 	if err != nil {
 		return nil, err
 	}
 
 	if err := s.coupons.Create(ctx, c); err != nil {
 		return nil, fmt.Errorf("persist coupon: %w", err)
+	}
+	if s.wallet != nil && c.IsPublic && !c.StartsAt.After(now) {
+		s.wallet.NotifyBusinessPassesChanged(c.BusinessID, false)
 	}
 	return c, nil
 }
@@ -174,7 +190,10 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (*domaincoupon.Red
 		return nil, err
 	}
 
-	var result *domaincoupon.Redemption
+	var (
+		result   *domaincoupon.Redemption
+		replayed bool
+	)
 	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
 		// 1. Bloquear primero la fila del cupón para serializar carreras y reintentos concurrentes.
 		c, err := s.coupons.GetForUpdate(txCtx, in.BusinessID, strings.TrimSpace(in.CouponID), normalizedCode)
@@ -193,6 +212,7 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (*domaincoupon.Red
 				return application.ErrIdempotencyConflict
 			}
 			result = existing
+			replayed = true
 			return nil
 		}
 
@@ -247,6 +267,9 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (*domaincoupon.Red
 	if err != nil {
 		return nil, err
 	}
+	if !replayed && s.wallet != nil {
+		s.wallet.NotifyCustomerPassChanged(in.BusinessID, in.CustomerID, "", false)
+	}
 	return result, nil
 }
 
@@ -264,6 +287,13 @@ func (s *Service) Revoke(ctx context.Context, businessID, couponID, code string)
 	c.Revoke()
 	if err := s.coupons.UpdateStatus(ctx, businessID, c.ID, c.Status); err != nil {
 		return nil, fmt.Errorf("revoke coupon: %w", err)
+	}
+	if s.wallet != nil {
+		if c.CustomerID != "" {
+			s.wallet.NotifyCustomerPassChanged(c.BusinessID, c.CustomerID, "", false)
+		} else if c.IsPublic {
+			s.wallet.NotifyBusinessPassesChanged(c.BusinessID, false)
+		}
 	}
 	return c, nil
 }
