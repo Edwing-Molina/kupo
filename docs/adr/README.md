@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADRs) — Kupo
 
-Índice de decisiones arquitectónicas derivadas del [ERS IEEE 830 v2.0](../specs/ERS-IEEE830-Kupo.md) y complementadas por los [Diseños de Arquitectura, Diagramas de Flujo y UML v2.0](../architecture/v2-wallet-design-and-uml.md).
+Índice de decisiones arquitectónicas derivadas del [ERS IEEE 830 v2.1](../specs/ERS-IEEE830-Kupo.md) y complementadas por los [Diseños de Arquitectura, Diagramas de Flujo y UML v2.0 / v2.1](../architecture/v2-wallet-design-and-uml.md).
 
 | ADR | Título | Estado |
 | :--- | :--- | :--- |
@@ -12,3 +12,4 @@
 | [0006](./0006-recuperacion-contrasena-smtp-y-seguridad.md) | Recuperación de Contraseña por Correo Electrónico (SMTP) y Endurecimiento Anti-Enumeración | Aceptado |
 | [0007](./0007-apple-google-wallet-pases-y-criptografia.md) | Integración Nativa de Apple Wallet (`.pkpass`, PassKit, APNs) y Google Wallet (API + *Skinny* JWT) | Aceptado |
 | [0008](./0008-wallet-persistencia-concurrencia-y-despacho-cloud-run.md) | Persistencia Wallet, Concurrencia de Cuotas, Despacho en Cloud Run y Job de Vencimientos | Aceptado |
+| [0009](./0009-personalizacion-wallet-y-storage-s3-r2.md) | Personalización Visual de Pases Wallet y Object Storage S3/R2 Optimizado (Go stdlib puro) | Aceptado |

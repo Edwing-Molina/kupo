@@ -542,3 +542,93 @@ flowchart TD
 | `GOOGLE_WALLET_SA_JSON` | Si Google Wallet activo | `""` (JSON en env/Secret Manager) | Credenciales Service Account (parseadas en memoria). |
 | `WALLET_EXPIRY_ALERT_WINDOW` | No | `24h` (rango `1h..168h`) | Ventana previa al vencimiento para `RF19`. |
 | `INTERNAL_JOB_SECRET` | Para `RF19` | `""` (≥ 32 bytes en `ENV=production`) | Secreto compartido para `POST /api/v1/internal/jobs/expiring-coupons`. |
+
+---
+
+## 7. Extensión `v2.1` — Personalización Visual de Pases y Object Storage S3/R2 ([ADR 0009](../adr/0009-personalizacion-wallet-y-storage-s3-r2.md))
+
+### 7.1 Diagrama de Clases UML — Procesamiento de Medios y Storage S3 SigV4
+
+```mermaid
+classDiagram
+    direction LR
+
+    class ProfileService {
+        -Repository repo
+        -AssetStorage storage
+        -ImageProcessor processor
+        -WalletNotifier notifier
+        +StorageEnabled() bool
+        +GetProfile(ctx, businessID) (*Business, error)
+        +UpdateProfile(ctx, in) (*Business, error)
+        +UploadAsset(ctx, businessID, kind, rawBytes) (*Business, error)
+        +DeleteAsset(ctx, businessID, kind) (*Business, error)
+    }
+
+    class AssetStorage {
+        <<interface>>
+        +PutObject(ctx, key, contentType, cacheControl, data) (string, error)
+        +DeleteObject(ctx, key) error
+    }
+
+    class ImageProcessor {
+        <<interface>>
+        +Process(ctx, kind, rawBytes, bgHex) (ProcessedImage, error)
+    }
+
+    class MediaProcessor {
+        -chan sem "cap=2 anti-OOM"
+        +Process(ctx, kind, rawBytes, bgHex) (ProcessedImage, error)
+    }
+
+    class S3SigV4Client {
+        -string endpoint
+        -string region
+        -string bucket
+        -string publicBaseURL
+        -http.Client client "CheckRedirect disabled, TLS>=1.2"
+        +PutObject(ctx, key, contentType, cacheControl, data) (string, error)
+        +DeleteObject(ctx, key) error
+    }
+
+    ProfileService --> AssetStorage
+    ProfileService --> ImageProcessor
+    MediaProcessor ..|> ImageProcessor
+    S3SigV4Client ..|> AssetStorage
+```
+
+### 7.2 Flujo Seguro de Carga, Optimización y Reemplazo en Cloudflare R2 (`RF20`)
+
+```mermaid
+flowchart TD
+    A["POST /api/v1/admin/business/assets/{kind}\n(Cookie ADMIN + CSRF Origin/Sec-Fetch-Site + assetRL 10/min)"] --> B["MultipartReader 100% en memoria\n(MaxBytes 2MiB+64KiB, parte file <= 2MiB)"]
+    B -->|Excede 2 MiB| C["413 PAYLOAD_TOO_LARGE"]
+    B -->|OK| D["Adquirir semáforo imagen (max 2)\nimage.DecodeConfig: PNG/JPEG, <=4096x4096, <=16MP"]
+    D -->|SVG / inválido / bomb| E["422 INVALID_IMAGE"]
+    D -->|OK| F["Decode píxeles (0 EXIF) + Recorte/Bilineal:\nlogo <=660x660 (PNG alfa o JPEG q82)\nhero 1032x336 (alfa sobre brand_color -> JPEG q80)"]
+    F --> G["Clave inmutable:\nbusinesses/{biz}/{kind}-{sha256_12}.{ext}"]
+    G --> H{"¿newKey == oldKey?"}
+    H -->|Sí - Deduplicado| I["Omitir PutObject y DeleteObject"]
+    H -->|No| J["S3 SigV4 PutObject\nCache-Control: public, max-age=31536000, immutable"]
+    J --> K["UPDATE businesses SET url, key en PostgreSQL"]
+    K --> L["DeleteObject best-effort sobre oldKey\n(si prefijo businesses/{biz}/)"]
+    L & I --> M["NotifyBusinessPassesChanged(biz, true)\n-> PATCH Google LoyaltyClass (programLogo + heroImage)"]
+    M --> N["200 OK (perfil actualizado)"]
+```
+
+### 7.3 Nuevos Endpoints y Variables de Entorno `v2.1`
+
+| Método y Ruta | Auth / Middlewares | Respuestas |
+| :--- | :--- | :--- |
+| `POST /api/v1/admin/business/assets/{kind}` | `ADMIN`, `csrfMiddleware` (multipart permitido solo aquí), `assetRL` (10/min) | `200`, `400`, `401`, `403`, `413`, `422`, `503` |
+| `DELETE /api/v1/admin/business/assets/{kind}` | `ADMIN`, `csrfMiddleware`, `assetRL` (10/min) | `200`, `401`, `403`, `422` |
+
+| Variable | Default / Regla | Propósito |
+| :--- | :--- | :--- |
+| `S3_ENDPOINT` | `""` (`https://` sin loopback/metadata en prod) | Endpoint S3 (ej. `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`). |
+| `S3_REGION` | `"auto"` | Región S3 SigV4 (`auto` para Cloudflare R2). |
+| `S3_BUCKET` | `""` (DNS-safe) | Nombre del bucket (ej. `kupo-media`). |
+| `S3_ACCESS_KEY_ID` | `""` | Access Key ID del token S3/R2. |
+| `S3_SECRET_ACCESS_KEY` | `""` | Secret Access Key del token S3/R2. |
+| `S3_PUBLIC_BASE_URL` | `""` (`https://` en prod) | URL pública base del bucket/CDN (ej. `https://pub-xxx.r2.dev` o `https://media.kupo.mx`). |
+| `GOOGLE_WALLET_LOGO_URL` | `""` (fallback gstatic PNG) | URL pública HTTPS de respaldo para `programLogo` si el negocio no subió logo propio. |
