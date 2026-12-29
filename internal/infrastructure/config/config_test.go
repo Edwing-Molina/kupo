@@ -79,6 +79,80 @@ func TestLoadFromEnv(t *testing.T) {
 			},
 			wantErr: config.ErrInvalidJWTSecret,
 		},
+		{
+			name: "wallet token secret equal to jwt secret rejected",
+			env: map[string]string{
+				"DATABASE_URL":        "postgres://localhost/kupo",
+				"JWT_SECRET":          "0123456789abcdef0123456789abcdef",
+				"WALLET_TOKEN_SECRET": "0123456789abcdef0123456789abcdef",
+			},
+			wantErr: config.ErrInvalidWalletTokenSecret,
+		},
+		{
+			name: "wallet token secret too short rejected",
+			env: map[string]string{
+				"DATABASE_URL":        "postgres://localhost/kupo",
+				"JWT_SECRET":          "0123456789abcdef0123456789abcdef",
+				"WALLET_TOKEN_SECRET": "short",
+			},
+			wantErr: config.ErrInvalidWalletTokenSecret,
+		},
+		{
+			name: "internal job secret too short in production rejected",
+			env: map[string]string{
+				"ENV":                 "production",
+				"DATABASE_URL":        "postgres://localhost/kupo",
+				"JWT_SECRET":          "0123456789abcdef0123456789abcdef",
+				"INTERNAL_JOB_SECRET": "short-job-secret",
+			},
+			wantErr: config.ErrInvalidInternalJobSecret,
+		},
+		{
+			name: "invalid expiry alert window rejected",
+			env: map[string]string{
+				"DATABASE_URL":               "postgres://localhost/kupo",
+				"JWT_SECRET":                 "0123456789abcdef0123456789abcdef",
+				"WALLET_EXPIRY_ALERT_WINDOW": "10m",
+			},
+			wantErr: config.ErrInvalidWalletExpiryWindow,
+		},
+		{
+			name: "invalid trusted proxy hops rejected",
+			env: map[string]string{
+				"DATABASE_URL":       "postgres://localhost/kupo",
+				"JWT_SECRET":         "0123456789abcdef0123456789abcdef",
+				"TRUSTED_PROXY_HOPS": "0",
+			},
+			wantErr: config.ErrInvalidTrustedProxyHops,
+		},
+		{
+			name: "apple wallet requires https PUBLIC_API_URL in production",
+			env: map[string]string{
+				"ENV":                 "production",
+				"DATABASE_URL":        "postgres://localhost/kupo",
+				"JWT_SECRET":          "0123456789abcdef0123456789abcdef",
+				"WALLET_TOKEN_SECRET": "fedcba9876543210fedcba9876543210",
+				"PUBLIC_API_URL":      "http://api.kupo.mx",
+				"APPLE_PASS_TYPE_ID":  "pass.com.kupo.loyalty",
+				"APPLE_TEAM_ID":       "ABCDE12345",
+				"APPLE_PASS_CERT_PEM": "cert",
+				"APPLE_PASS_KEY_PEM":  "key",
+				"APPLE_WWDR_CERT_PEM": "wwdr",
+			},
+			wantErr: config.ErrInvalidPublicAPIURL,
+		},
+		{
+			name: "google wallet rejects wildcard origins in production",
+			env: map[string]string{
+				"ENV":                     "production",
+				"DATABASE_URL":            "postgres://localhost/kupo",
+				"JWT_SECRET":              "0123456789abcdef0123456789abcdef",
+				"ALLOWED_ORIGINS":         "https://*.kupo.mx",
+				"GOOGLE_WALLET_ISSUER_ID": "3388001",
+				"GOOGLE_WALLET_SA_JSON":   "{}",
+			},
+			wantErr: config.ErrInvalidGoogleWalletOrigins,
+		},
 	}
 
 	for _, tc := range tests {

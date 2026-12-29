@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,9 +17,11 @@ import (
 )
 
 const (
-	accessCookieName  = "kupo_access"
-	refreshCookieName = "kupo_refresh"
-	maxRateBuckets    = 10000
+	accessCookieName   = "kupo_access"
+	refreshCookieName  = "kupo_refresh"
+	maxRateBuckets     = 10000
+	applePassKitPrefix = "/api/v1/wallet/apple/v1/"
+	internalJobsPrefix = "/api/v1/internal/jobs/"
 )
 
 type claimsCtxKey struct{}
@@ -115,9 +118,14 @@ func corsMiddleware(allowedOrigins []string, env string) func(http.Handler) http
 }
 
 // csrfMiddleware protege mutaciones contra CSRF en modo fail-closed cuando existen cookies de sesión (ADR 0003).
+// Exime exclusivamente los prefijos máquina-a-máquina que jamás leen cookies de sesión (ADR 0007 / ADR 0008).
 func csrfMiddleware(allowedOrigins []string, env string, logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isCSRFExemptMachinePath(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if isMutatingMethod(r.Method) {
 				origin := strings.TrimSpace(r.Header.Get("Origin"))
 				sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
@@ -158,6 +166,10 @@ func csrfMiddleware(allowedOrigins []string, env string, logger *slog.Logger) fu
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func isCSRFExemptMachinePath(path string) bool {
+	return strings.HasPrefix(path, applePassKitPrefix) || strings.HasPrefix(path, internalJobsPrefix)
 }
 
 func hasSessionCookie(r *http.Request) bool {
@@ -240,31 +252,43 @@ type rateBucket struct {
 
 // RateLimiter implementa un limitador acotado en memoria por IP y ventana fija con evicción de buckets expirados (RNF05).
 type RateLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]rateBucket
-	limit   int
-	window  time.Duration
-	clk     clock.Clock
+	mu               sync.Mutex
+	buckets          map[string]rateBucket
+	limit            int
+	window           time.Duration
+	clk              clock.Clock
+	trustProxy       bool
+	trustedProxyHops int
 }
 
-// NewRateLimiter crea un limitador de peticiones por IP con protección contra crecimiento ilimitado de memoria.
+// NewRateLimiter crea un limitador de peticiones por IP directa (sin confiar en X-Forwarded-For).
 func NewRateLimiter(limit int, window time.Duration, clk clock.Clock) *RateLimiter {
+	return NewRateLimiterWithProxy(limit, window, clk, false, 1)
+}
+
+// NewRateLimiterWithProxy crea un limitador soportando extracción segura de IP detrás de reverse proxy (ADR 0008).
+func NewRateLimiterWithProxy(limit int, window time.Duration, clk clock.Clock, trustProxy bool, hops int) *RateLimiter {
+	if hops < 1 {
+		hops = 1
+	}
 	return &RateLimiter{
-		buckets: make(map[string]rateBucket),
-		limit:   limit,
-		window:  window,
-		clk:     clk,
+		buckets:          make(map[string]rateBucket),
+		limit:            limit,
+		window:           window,
+		clk:              clk,
+		trustProxy:       trustProxy,
+		trustedProxyHops: hops,
 	}
 }
 
-// Middleware aplica el límite de tasa por IP remota devolviendo 429 Too Many Requests al excederlo.
+// Middleware aplica el límite de tasa por IP cliente devolviendo 429 Too Many Requests al excederlo.
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if rl == nil || rl.limit <= 0 {
 			next.ServeHTTP(w, r)
 			return
 		}
-		ip := clientIP(r.RemoteAddr)
+		ip := extractClientIP(r, rl.trustProxy, rl.trustedProxyHops)
 		now := rl.clk.Now().UTC()
 
 		rl.mu.Lock()
@@ -299,10 +323,33 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-func clientIP(remoteAddr string) string {
+func extractClientIP(r *http.Request, trustProxy bool, hops int) string {
+	if trustProxy {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			parts := strings.Split(xff, ",")
+			valid := make([]string, 0, len(parts))
+			for _, raw := range parts {
+				addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+				if err != nil {
+					continue
+				}
+				valid = append(valid, addr.Unmap().String())
+			}
+			if len(valid) >= hops {
+				return valid[len(valid)-hops]
+			}
+		}
+	}
+	return normalizeRemoteAddr(r.RemoteAddr)
+}
+
+func normalizeRemoteAddr(remoteAddr string) string {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
-		return remoteAddr
+		host = strings.TrimSpace(remoteAddr)
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.Unmap().String()
 	}
 	return host
 }

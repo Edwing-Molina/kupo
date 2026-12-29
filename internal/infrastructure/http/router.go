@@ -9,10 +9,12 @@ import (
 	"time"
 
 	appauth "cupones-app/internal/application/auth"
+	appbusiness "cupones-app/internal/application/business"
 	appcoupon "cupones-app/internal/application/coupon"
 	appcustomer "cupones-app/internal/application/customer"
 	apployalty "cupones-app/internal/application/loyalty"
 	"cupones-app/internal/application/readmodels"
+	appwallet "cupones-app/internal/application/wallet"
 	domainauth "cupones-app/internal/domain/auth"
 	"cupones-app/internal/domain/clock"
 	"cupones-app/internal/infrastructure/buildinfo"
@@ -27,40 +29,48 @@ type DBPinger interface {
 
 // RouterDeps agrupa todas las dependencias inyectadas al enrutador HTTP de Kupo.
 type RouterDeps struct {
-	Env              string
-	Logger           *slog.Logger
-	Clock            clock.Clock
-	DBPinger         DBPinger
-	TokenVerifier    AccessTokenVerifier
-	StaffStatus      StaffStatusFinder
-	AuthService      *appauth.Service
-	SessionService   *appauth.SessionService
-	PasswordResetSvc *appauth.PasswordResetService
-	CustomerSvc      *appcustomer.Service
-	LoyaltySvc       *apployalty.Service
-	CouponSvc        *appcoupon.Service
-	PortalReader     readmodels.CustomerPortalReader
-	SummaryReader    readmodels.BusinessSummaryReader
-	CookieSecure     bool
-	EnableSwagger    bool
-	AllowedOrigins   []string
-	RateLimit        int
-	RateWindow       time.Duration
+	Env                string
+	Logger             *slog.Logger
+	Clock              clock.Clock
+	DBPinger           DBPinger
+	TokenVerifier      AccessTokenVerifier
+	StaffStatus        StaffStatusFinder
+	AuthService        *appauth.Service
+	SessionService     *appauth.SessionService
+	PasswordResetSvc   *appauth.PasswordResetService
+	BusinessProfileSvc *appbusiness.ProfileService
+	CustomerSvc        *appcustomer.Service
+	LoyaltySvc         *apployalty.Service
+	CouponSvc          *appcoupon.Service
+	WalletSvc          *appwallet.Service
+	PortalReader       readmodels.CustomerPortalReader
+	SummaryReader      readmodels.BusinessSummaryReader
+	CookieSecure       bool
+	EnableSwagger      bool
+	AllowedOrigins     []string
+	TrustProxy         bool
+	TrustedProxyHops   int
+	InternalJobSecret  string
+	RateLimit          int
+	RateWindow         time.Duration
 }
 
 type apiHandler struct {
-	logger           *slog.Logger
-	clk              clock.Clock
-	staffStatus      StaffStatusFinder
-	authSvc          *appauth.Service
-	sessionSvc       *appauth.SessionService
-	passwordResetSvc *appauth.PasswordResetService
-	customerSvc      *appcustomer.Service
-	loyaltySvc       *apployalty.Service
-	couponSvc        *appcoupon.Service
-	portalReader     readmodels.CustomerPortalReader
-	summaryReader    readmodels.BusinessSummaryReader
-	cookieSecure     bool
+	logger             *slog.Logger
+	clk                clock.Clock
+	staffStatus        StaffStatusFinder
+	authSvc            *appauth.Service
+	sessionSvc         *appauth.SessionService
+	passwordResetSvc   *appauth.PasswordResetService
+	businessProfileSvc *appbusiness.ProfileService
+	customerSvc        *appcustomer.Service
+	loyaltySvc         *apployalty.Service
+	couponSvc          *appcoupon.Service
+	walletSvc          *appwallet.Service
+	portalReader       readmodels.CustomerPortalReader
+	summaryReader      readmodels.BusinessSummaryReader
+	cookieSecure       bool
+	internalJobSecret  string
 }
 
 // NewHealthRouter construye el enrutador mínimo de salud (útil en arranque o tests ligeros).
@@ -85,18 +95,21 @@ func NewRouter(d RouterDeps) http.Handler {
 	}
 
 	h := &apiHandler{
-		logger:           d.Logger,
-		clk:              d.Clock,
-		staffStatus:      d.StaffStatus,
-		authSvc:          d.AuthService,
-		sessionSvc:       d.SessionService,
-		passwordResetSvc: d.PasswordResetSvc,
-		customerSvc:      d.CustomerSvc,
-		loyaltySvc:       d.LoyaltySvc,
-		couponSvc:        d.CouponSvc,
-		portalReader:     d.PortalReader,
-		summaryReader:    d.SummaryReader,
-		cookieSecure:     d.CookieSecure,
+		logger:             d.Logger,
+		clk:                d.Clock,
+		staffStatus:        d.StaffStatus,
+		authSvc:            d.AuthService,
+		sessionSvc:         d.SessionService,
+		passwordResetSvc:   d.PasswordResetSvc,
+		businessProfileSvc: d.BusinessProfileSvc,
+		customerSvc:        d.CustomerSvc,
+		loyaltySvc:         d.LoyaltySvc,
+		couponSvc:          d.CouponSvc,
+		walletSvc:          d.WalletSvc,
+		portalReader:       d.PortalReader,
+		summaryReader:      d.SummaryReader,
+		cookieSecure:       d.CookieSecure,
+		internalJobSecret:  d.InternalJobSecret,
 	}
 
 	rateLimit := d.RateLimit
@@ -107,12 +120,15 @@ func NewRouter(d RouterDeps) http.Handler {
 	if rateWindow == 0 {
 		rateWindow = time.Minute
 	}
-	opRL := NewRateLimiter(rateLimit, rateWindow, d.Clock)
+	opRL := NewRateLimiterWithProxy(rateLimit, rateWindow, d.Clock, d.TrustProxy, d.TrustedProxyHops)
 	authLimit := rateLimit / 2
 	if authLimit < 10 {
 		authLimit = rateLimit
 	}
-	authRL := NewRateLimiter(authLimit, rateWindow, d.Clock)
+	authRL := NewRateLimiterWithProxy(authLimit, rateWindow, d.Clock, d.TrustProxy, d.TrustedProxyHops)
+	passKitRL := NewRateLimiterWithProxy(rateLimit, rateWindow, d.Clock, d.TrustProxy, d.TrustedProxyHops)
+	logRL := NewRateLimiterWithProxy(10, rateWindow, d.Clock, d.TrustProxy, d.TrustedProxyHops)
+	jobRL := NewRateLimiterWithProxy(10, rateWindow, d.Clock, d.TrustProxy, d.TrustedProxyHops)
 
 	authMW := requireAuth(d.TokenVerifier, d.Clock, d.Logger)
 	activeStaffMW := requireActiveStaff(d.StaffStatus, d.Logger)
@@ -131,14 +147,16 @@ func NewRouter(d RouterDeps) http.Handler {
 	mux.Handle("POST /api/v1/auth/logout", authRL.Middleware(http.HandlerFunc(h.handleLogout)))
 	mux.Handle("GET /api/v1/auth/me", authMW(http.HandlerFunc(h.handleMe)))
 
-	// Panel Administrador (RF03, RF05, RF07, RF10, RF12)
+	// Panel Administrador (RF03, RF05, RF07, RF10, RF12, RF14)
+	mux.Handle("GET /api/v1/admin/business/profile", adminOnly(http.HandlerFunc(h.handleGetBusinessProfile)))
+	mux.Handle("PUT /api/v1/admin/business/profile", opRL.Middleware(adminOnly(http.HandlerFunc(h.handleUpdateBusinessProfile))))
 	mux.Handle("POST /api/v1/admin/staff", authRL.Middleware(adminOnly(http.HandlerFunc(h.handleCreateReception))))
 	mux.Handle("GET /api/v1/admin/staff", adminOnly(http.HandlerFunc(h.handleListStaff)))
 	mux.Handle("PATCH /api/v1/admin/staff/{id}/status", adminOnly(http.HandlerFunc(h.handleSetReceptionStatus)))
-	mux.Handle("PUT /api/v1/admin/loyalty-program", adminOnly(http.HandlerFunc(h.handleConfigureLoyalty)))
+	mux.Handle("PUT /api/v1/admin/loyalty-program", opRL.Middleware(adminOnly(http.HandlerFunc(h.handleConfigureLoyalty))))
 	mux.Handle("GET /api/v1/admin/coupons", adminOnly(http.HandlerFunc(h.handleListCoupons)))
-	mux.Handle("POST /api/v1/admin/coupons", adminOnly(http.HandlerFunc(h.handleCreateCoupon)))
-	mux.Handle("POST /api/v1/admin/coupons/{code}/revoke", adminOnly(http.HandlerFunc(h.handleRevokeCoupon)))
+	mux.Handle("POST /api/v1/admin/coupons", opRL.Middleware(adminOnly(http.HandlerFunc(h.handleCreateCoupon))))
+	mux.Handle("POST /api/v1/admin/coupons/{code}/revoke", opRL.Middleware(adminOnly(http.HandlerFunc(h.handleRevokeCoupon))))
 	mux.Handle("GET /api/v1/admin/summary", adminOnly(http.HandlerFunc(h.handleBusinessSummary)))
 
 	// Panel Recepción (RF04, RF06, RF08, RF09)
@@ -148,8 +166,20 @@ func NewRouter(d RouterDeps) http.Handler {
 	mux.Handle("POST /api/v1/reception/coupons/validate", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleValidateCoupon))))
 	mux.Handle("POST /api/v1/reception/coupons/redeem", opRL.Middleware(receptionOrAdmin(http.HandlerFunc(h.handleRedeemCoupon))))
 
-	// Portal Cliente (RF11)
+	// Portal Cliente (RF11, RF15, RF16)
 	mux.Handle("GET /api/v1/customer/portal", customerOnly(http.HandlerFunc(h.handleCustomerPortal)))
+	mux.Handle("POST /api/v1/customer/wallet/apple/{business_id}", opRL.Middleware(customerOnly(http.HandlerFunc(h.handleIssueApplePass))))
+	mux.Handle("POST /api/v1/customer/wallet/google/{business_id}", opRL.Middleware(customerOnly(http.HandlerFunc(h.handleIssueGooglePass))))
+
+	// Apple PassKit Web Service v1 (RF17 — exento CSRF, sin cookies, passKitRL/logRL dedicados)
+	mux.Handle("POST /api/v1/wallet/apple/v1/devices/{deviceID}/registrations/{passTypeID}/{serial}", passKitRL.Middleware(http.HandlerFunc(h.handlePassKitRegister)))
+	mux.Handle("GET /api/v1/wallet/apple/v1/devices/{deviceID}/registrations/{passTypeID}", passKitRL.Middleware(http.HandlerFunc(h.handlePassKitListUpdated)))
+	mux.Handle("GET /api/v1/wallet/apple/v1/passes/{passTypeID}/{serial}", passKitRL.Middleware(http.HandlerFunc(h.handlePassKitGetPass)))
+	mux.Handle("DELETE /api/v1/wallet/apple/v1/devices/{deviceID}/registrations/{passTypeID}/{serial}", passKitRL.Middleware(http.HandlerFunc(h.handlePassKitUnregister)))
+	mux.Handle("POST /api/v1/wallet/apple/v1/log", logRL.Middleware(http.HandlerFunc(h.handlePassKitLog)))
+
+	// Jobs Internos (RF19 — exento CSRF, rechaza Origin/Sec-Fetch-Site, X-Internal-Job-Secret)
+	mux.Handle("POST /api/v1/internal/jobs/expiring-coupons", jobRL.Middleware(http.HandlerFunc(h.handleInternalExpiringCouponsJob)))
 
 	return securityHeaders(d.CookieSecure)(
 		corsMiddleware(d.AllowedOrigins, d.Env)(
