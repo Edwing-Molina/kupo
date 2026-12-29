@@ -13,6 +13,23 @@ import { formatCents, formatDateTimeLocal } from '../lib/money';
 
 type CustomerSection = 'home' | 'stamps' | 'history';
 
+function isSafeImageURL(url?: string | null): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function safeBrandColor(hex?: string): string | undefined {
+  return hex && /^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : undefined;
+}
+
 export function CustomerPortalPage() {
   const location = useLocation();
   const [portal, setPortal] = useState<CustomerPortalResponse | null>(null);
@@ -271,16 +288,32 @@ export function CustomerPortalPage() {
               </div>
             ) : (
               <div className="grid gap-4">
-                {portal.StampCards.map((card) => (
-                  <article key={card.BusinessID} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-base font-bold text-slate-900">{card.BusinessName}</h2>
-                        {card.RewardTitle && (
-                          <p className="mt-0.5 text-xs font-medium text-emerald-700">Premio al completar: {card.RewardTitle}</p>
+                {portal.StampCards.map((card) => {
+                  const brandColor = safeBrandColor(card.BrandColor);
+                  return (
+                  <article
+                    key={card.BusinessID}
+                    style={brandColor ? { borderTopColor: brandColor, borderTopWidth: '4px' } : undefined}
+                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {isSafeImageURL(card.LogoURL) && (
+                          <img
+                            src={card.LogoURL}
+                            alt={`Logo de ${card.BusinessName}`}
+                            referrerPolicy="no-referrer"
+                            className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5"
+                          />
                         )}
+                        <div className="min-w-0">
+                          <h2 className="truncate text-base font-bold text-slate-900">{card.BusinessName}</h2>
+                          {card.RewardTitle && (
+                            <p className="mt-0.5 text-xs font-medium text-emerald-700">Premio al completar: {card.RewardTitle}</p>
+                          )}
+                        </div>
                       </div>
-                      <span className="rounded-full bg-indigo-50 px-3 py-1 text-sm font-bold text-indigo-700">
+                      <span className="shrink-0 rounded-full bg-indigo-50 px-3 py-1 text-sm font-bold text-indigo-700">
                         {card.ActiveStamps} / {card.StampsGoal}
                       </span>
                     </div>
@@ -292,6 +325,7 @@ export function CustomerPortalPage() {
                           <div
                             key={idx}
                             aria-label={filled ? `Sello ${idx + 1} completado` : `Sello ${idx + 1} pendiente`}
+                            style={filled && brandColor ? { backgroundColor: brandColor, borderColor: brandColor } : undefined}
                             className={`flex h-10 w-10 items-center justify-center rounded-full border text-xs font-bold ${
                               filled
                                 ? 'border-indigo-600 bg-indigo-600 text-white'
@@ -339,7 +373,8 @@ export function CustomerPortalPage() {
                       </div>
                     )}
                   </article>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

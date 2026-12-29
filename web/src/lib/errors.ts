@@ -25,6 +25,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   WEAK_PASSWORD: 'La contraseña debe tener entre 8 y 128 caracteres.',
   WALLET_PROVIDER_UNAVAILABLE: 'Esta billetera digital aún no está habilitada en el servidor.',
   WALLET_DEVICE_LIMIT_REACHED: 'Alcanzaste el límite máximo de dispositivos vinculados a esta tarjeta.',
+  STORAGE_UNAVAILABLE: 'El almacenamiento de imágenes no está habilitado en el servidor todavía.',
+  PAYLOAD_TOO_LARGE: 'La imagen es demasiado pesada. El tamaño máximo permitido es de 2 MB.',
   INTERNAL_ERROR: 'Ocurrió un problema inesperado en el servidor. Intenta de nuevo en unos segundos.',
 };
 
@@ -37,6 +39,10 @@ const VALIDATION_HINTS: Array<[string, string]> = [
   ['invalid hex brand color', 'El color de marca debe ser hexadecimal válido (ej. #0F766E).'],
   ['invalid business address', 'La dirección debe tener máximo 200 caracteres y sin caracteres especiales de control.'],
   ['invalid business relevant text', 'El mensaje de cercanía debe tener máximo 120 caracteres y sin saltos de línea.'],
+  ['invalid business asset kind', 'Tipo de imagen inválido. Solo se permite logo o banner hero.'],
+  ['invalid image format', 'Formato de imagen no permitido o archivo corrupto. Usa únicamente PNG o JPEG válido.'],
+  ['image dimensions exceed', 'La imagen excede las dimensiones máximas permitidas (4096 × 4096 px).'],
+  ['image file exceeds maximum', 'La imagen supera el límite máximo de 2 MB.'],
   ['invalid coupon code', 'El código debe tener entre 3 y 32 caracteres (solo letras, números, guiones o guion bajo).'],
   ['expires_at must be after starts_at', 'La fecha de vencimiento debe ser posterior a la fecha de inicio.'],
   ['stamps goal', 'La meta de sellos debe ser al menos 1.'],

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Ban, BarChart3, MapPin, Stamp, Ticket, Users } from 'lucide-react';
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Ban, BarChart3, Image as ImageIcon, MapPin, Stamp, Ticket, Trash2, Upload, Users } from 'lucide-react';
 import {
   apiRequest,
+  deleteBusinessAsset,
   getBusinessProfile,
   updateBusinessProfile,
+  uploadBusinessAsset,
   type AdminCouponItem,
   type BusinessSummaryResponse,
   type StaffMember,
@@ -56,12 +58,29 @@ export function AdminPage() {
   const [couponsList, setCouponsList] = useState<AdminCouponItem[]>([]);
   const [revokeCode, setRevokeCode] = useState('');
 
-  // RF14: Business location & Wallet brand appearance
+  // RF14 & RF20: Business location, Wallet brand appearance & images
   const [bizLat, setBizLat] = useState('');
   const [bizLng, setBizLng] = useState('');
   const [bizAddress, setBizAddress] = useState('');
   const [bizRelevantText, setBizRelevantText] = useState('');
   const [bizBrandColor, setBizBrandColor] = useState('#0F766E');
+  const [bizLogoURL, setBizLogoURL] = useState<string | null>(null);
+  const [bizHeroURL, setBizHeroURL] = useState<string | null>(null);
+  const [storageEnabled, setStorageEnabled] = useState(false);
+  const [assetBusy, setAssetBusy] = useState<'logo' | 'hero' | null>(null);
+
+  const isSafeAssetURL = (url: string | null): url is string => {
+    if (!url) return false;
+    try {
+      const parsed = new URL(url);
+      return (
+        parsed.protocol === 'https:' ||
+        (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
+      );
+    } catch {
+      return false;
+    }
+  };
 
   const loadBusinessProfile = useCallback(async () => {
     try {
@@ -71,6 +90,9 @@ export function AdminPage() {
       setBizAddress(p.address ?? '');
       setBizRelevantText(p.relevant_text ?? '');
       setBizBrandColor(p.brand_color || '#0F766E');
+      setBizLogoURL(p.logo_url ?? null);
+      setBizHeroURL(p.hero_image_url ?? null);
+      setStorageEnabled(Boolean(p.storage_enabled));
     } catch (err) {
       setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No pudimos cargar la ubicación y marca del negocio.') });
     }
@@ -163,6 +185,56 @@ export function AdminPage() {
         setFeedback({ kind: 'err', text: 'No pudimos obtener tu ubicación actual. Ingrésala manualmente.' });
       },
     );
+  };
+
+  const handleUploadAsset = async (kind: 'logo' | 'hero', e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.type !== 'image/png' && file.type !== 'image/jpeg') {
+      setFeedback({ kind: 'err', text: 'Formato no permitido. Sube únicamente una imagen PNG o JPEG.' });
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setFeedback({ kind: 'err', text: 'La imagen supera el máximo permitido de 2 MB.' });
+      return;
+    }
+    setFeedback(null);
+    setAssetBusy(kind);
+    try {
+      const updated = await uploadBusinessAsset(kind, file);
+      setBizLogoURL(updated.logo_url ?? null);
+      setBizHeroURL(updated.hero_image_url ?? null);
+      setStorageEnabled(Boolean(updated.storage_enabled));
+      setFeedback({
+        kind: 'ok',
+        text: kind === 'logo'
+          ? 'Logo optimizado y actualizado en tu pase Wallet y portal.'
+          : 'Banner Hero optimizado y actualizado en tu pase de Google Wallet.',
+      });
+    } catch (err) {
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo subir la imagen.') });
+    } finally {
+      setAssetBusy(null);
+    }
+  };
+
+  const handleDeleteAsset = async (kind: 'logo' | 'hero') => {
+    setFeedback(null);
+    setAssetBusy(kind);
+    try {
+      const updated = await deleteBusinessAsset(kind);
+      setBizLogoURL(updated.logo_url ?? null);
+      setBizHeroURL(updated.hero_image_url ?? null);
+      setFeedback({
+        kind: 'ok',
+        text: kind === 'logo' ? 'Logo eliminado correctamente.' : 'Banner Hero eliminado correctamente.',
+      });
+    } catch (err) {
+      setFeedback({ kind: 'err', text: friendlyErrorMessage(err, 'No se pudo eliminar la imagen.') });
+    } finally {
+      setAssetBusy(null);
+    }
   };
 
   const handleSaveLoyalty = async (e: FormEvent) => {
@@ -688,117 +760,243 @@ export function AdminPage() {
         </div>
       )}
 
-      {/* TAB: UBICACIÓN Y PASE WALLET (RF14) */}
+      {/* TAB: UBICACIÓN Y PASE WALLET (RF14 & RF20) */}
       {tab === 'wallet' && (
-        <form onSubmit={handleSaveBusinessProfile} className="max-w-2xl space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">Ubicación Principal y Apariencia Wallet</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Configura las coordenadas de tu local para activar notificaciones nativas en Apple Wallet y Google Wallet cuando tus clientes pasen cerca.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-6 lg:grid-cols-2">
+          <form onSubmit={handleSaveBusinessProfile} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
             <div>
-              <label htmlFor="adm-biz-lat" className="mb-1 block text-sm font-medium text-slate-700">Latitud (WGS 84)</label>
-              <input
-                id="adm-biz-lat"
-                type="text"
-                inputMode="decimal"
-                placeholder="Ej. 20.967370"
-                value={bizLat}
-                onChange={(e) => setBizLat(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
+              <h2 className="text-lg font-bold text-slate-900">Ubicación Principal y Apariencia Wallet</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Configura las coordenadas de tu local para activar notificaciones nativas cuando tus clientes pasen cerca y personaliza el color del pase.
+              </p>
             </div>
-            <div>
-              <label htmlFor="adm-biz-lng" className="mb-1 block text-sm font-medium text-slate-700">Longitud (WGS 84)</label>
-              <input
-                id="adm-biz-lng"
-                type="text"
-                inputMode="decimal"
-                placeholder="Ej. -89.592586"
-                value={bizLng}
-                onChange={(e) => setBizLng(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
-            </div>
-          </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={handleUseMyLocation}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              <MapPin className="h-4 w-4 text-indigo-600" />
-              Usar ubicación actual del navegador
-            </button>
-            {(bizLat || bizLng) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setBizLat('');
-                  setBizLng('');
-                }}
-                className="inline-flex min-h-[40px] items-center rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
-              >
-                Quitar coordenadas (desactivar geofencing)
-              </button>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="adm-biz-addr" className="mb-1 block text-sm font-medium text-slate-700">Dirección visible en el reverso (máx. 200 caracteres)</label>
-            <input
-              id="adm-biz-addr"
-              maxLength={200}
-              placeholder="Ej. Calle 60 #123, Centro, Mérida"
-              value={bizAddress}
-              onChange={(e) => setBizAddress(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="adm-biz-rel" className="mb-1 block text-sm font-medium text-slate-700">Mensaje de cercanía en pantalla de bloqueo (máx. 120 caracteres)</label>
-            <input
-              id="adm-biz-rel"
-              maxLength={120}
-              placeholder="¡Estás cerca! Muestra tu tarjeta Kupo para sumar sellos"
-              value={bizRelevantText}
-              onChange={(e) => setBizRelevantText(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-end gap-4">
-            <div>
-              <label htmlFor="adm-biz-color" className="mb-1 block text-sm font-medium text-slate-700">Color de marca del pase (#RRGGBB)</label>
-              <div className="flex items-center gap-2">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="adm-biz-lat" className="mb-1 block text-sm font-medium text-slate-700">Latitud (WGS 84)</label>
                 <input
-                  id="adm-biz-color"
-                  type="color"
-                  value={/^#[0-9A-Fa-f]{6}$/.test(bizBrandColor) ? bizBrandColor : '#0F766E'}
-                  onChange={(e) => setBizBrandColor(e.target.value.toUpperCase())}
-                  className="h-11 w-14 cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
-                />
-                <input
+                  id="adm-biz-lat"
                   type="text"
-                  aria-label="Código hexadecimal del color de marca"
-                  value={bizBrandColor}
-                  onChange={(e) => setBizBrandColor(e.target.value.toUpperCase())}
-                  placeholder="#0F766E"
-                  className="min-h-[44px] w-32 rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                  inputMode="decimal"
+                  placeholder="Ej. 20.967370"
+                  value={bizLat}
+                  onChange={(e) => setBizLat(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="adm-biz-lng" className="mb-1 block text-sm font-medium text-slate-700">Longitud (WGS 84)</label>
+                <input
+                  id="adm-biz-lng"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Ej. -89.592586"
+                  value={bizLng}
+                  onChange={(e) => setBizLng(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
                 />
               </div>
             </div>
-          </div>
 
-          <button type="submit" className="min-h-[44px] rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer">
-            Guardar ubicación y apariencia
-          </button>
-        </form>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleUseMyLocation}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <MapPin className="h-4 w-4 text-indigo-600" />
+                Usar ubicación actual del navegador
+              </button>
+              {(bizLat || bizLng) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBizLat('');
+                    setBizLng('');
+                  }}
+                  className="inline-flex min-h-[40px] items-center rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                >
+                  Quitar coordenadas (desactivar geofencing)
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="adm-biz-addr" className="mb-1 block text-sm font-medium text-slate-700">Dirección visible en el reverso (máx. 200 caracteres)</label>
+              <input
+                id="adm-biz-addr"
+                maxLength={200}
+                placeholder="Ej. Calle 60 #123, Centro, Mérida"
+                value={bizAddress}
+                onChange={(e) => setBizAddress(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="adm-biz-rel" className="mb-1 block text-sm font-medium text-slate-700">Mensaje de cercanía en pantalla de bloqueo (máx. 120 caracteres)</label>
+              <input
+                id="adm-biz-rel"
+                maxLength={120}
+                placeholder="¡Estás cerca! Muestra tu tarjeta Kupo para sumar sellos"
+                value={bizRelevantText}
+                onChange={(e) => setBizRelevantText(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-end gap-4">
+              <div>
+                <label htmlFor="adm-biz-color" className="mb-1 block text-sm font-medium text-slate-700">Color de marca del pase (#RRGGBB)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="adm-biz-color"
+                    type="color"
+                    value={/^#[0-9A-Fa-f]{6}$/.test(bizBrandColor) ? bizBrandColor : '#0F766E'}
+                    onChange={(e) => setBizBrandColor(e.target.value.toUpperCase())}
+                    className="h-11 w-14 cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Código hexadecimal del color de marca"
+                    value={bizBrandColor}
+                    onChange={(e) => setBizBrandColor(e.target.value.toUpperCase())}
+                    placeholder="#0F766E"
+                    className="min-h-[44px] w-32 rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button type="submit" className="min-h-[44px] rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+              Guardar ubicación y apariencia
+            </button>
+          </form>
+
+          {/* RF20: Imágenes de Marca (Logo y Banner Hero) */}
+          <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs h-fit">
+            <div>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                <ImageIcon className="h-5 w-5 text-indigo-600" />
+                Imágenes del Pase y Portal
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Sube el logo y el banner de tu negocio (PNG o JPEG, máx. 2 MB). Kupo los comprime, elimina metadatos y los sirve con caché inmutable para carga instantánea.
+              </p>
+            </div>
+
+            {!storageEnabled && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                El almacenamiento de imágenes (S3 / Cloudflare R2) aún no está configurado en el servidor. Cuando se habilite, podrás subir tu logo y banner aquí.
+              </div>
+            )}
+
+            {/* Logo */}
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Logo del negocio</h3>
+                  <p className="text-xs text-slate-500">Formato cuadrado (se optimiza a máx. 660 × 660 px). Se muestra en Google Wallet y en Mis Sellos.</p>
+                </div>
+                {isSafeAssetURL(bizLogoURL) ? (
+                  <img
+                    src={bizLogoURL}
+                    alt="Logo del negocio"
+                    referrerPolicy="no-referrer"
+                    className="h-16 w-16 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-1"
+                  />
+                ) : (
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white text-xs text-slate-400">
+                    Sin logo
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <label
+                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    !storageEnabled || assetBusy !== null
+                      ? 'cursor-not-allowed bg-slate-200 text-slate-500'
+                      : 'cursor-pointer bg-indigo-600 text-white hover:bg-indigo-700'
+                  }`}
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>{assetBusy === 'logo' ? 'Optimizando y subiendo...' : bizLogoURL ? 'Cambiar logo' : 'Subir logo'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    disabled={!storageEnabled || assetBusy !== null}
+                    onChange={(e) => void handleUploadAsset('logo', e)}
+                    className="sr-only"
+                  />
+                </label>
+                {bizLogoURL && (
+                  <button
+                    type="button"
+                    disabled={!storageEnabled || assetBusy !== null}
+                    onClick={() => void handleDeleteAsset('logo')}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Eliminar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Banner Hero */}
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Banner Hero (Google Wallet)</h3>
+                <p className="text-xs text-slate-500">Imagen panorámica 3:1 (se recorta y comprime a 1032 × 336 px JPEG). Aparece en la parte inferior de la tarjeta en Google Wallet.</p>
+              </div>
+
+              {isSafeAssetURL(bizHeroURL) ? (
+                <img
+                  src={bizHeroURL}
+                  alt="Banner hero del negocio"
+                  referrerPolicy="no-referrer"
+                  className="aspect-[1032/336] w-full rounded-xl border border-slate-200 bg-white object-cover"
+                />
+              ) : (
+                <div className="flex aspect-[1032/336] w-full items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white text-xs text-slate-400">
+                  Sin banner configurado (opcional)
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <label
+                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    !storageEnabled || assetBusy !== null
+                      ? 'cursor-not-allowed bg-slate-200 text-slate-500'
+                      : 'cursor-pointer bg-indigo-600 text-white hover:bg-indigo-700'
+                  }`}
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>{assetBusy === 'hero' ? 'Optimizando y subiendo...' : bizHeroURL ? 'Cambiar banner' : 'Subir banner'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    disabled={!storageEnabled || assetBusy !== null}
+                    onChange={(e) => void handleUploadAsset('hero', e)}
+                    className="sr-only"
+                  />
+                </label>
+                {bizHeroURL && (
+                  <button
+                    type="button"
+                    disabled={!storageEnabled || assetBusy !== null}
+                    onClick={() => void handleDeleteAsset('hero')}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Eliminar
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
       )}
 
       {/* TAB: EQUIPO DE RECEPCIÓN (RF03) */}

@@ -162,6 +162,8 @@ export interface CouponRedemptionResponse {
 export interface StampCardView {
   BusinessID: string;
   BusinessName: string;
+  LogoURL?: string | null;
+  BrandColor?: string;
   ActiveStamps: number;
   StampsGoal: number;
   RewardType: string;
@@ -216,6 +218,9 @@ export interface BusinessProfileResponse {
   address: string;
   relevant_text: string;
   brand_color: string;
+  logo_url: string | null;
+  hero_image_url: string | null;
+  storage_enabled: boolean;
 }
 
 export interface UpdateBusinessProfilePayload {
@@ -318,5 +323,51 @@ export async function downloadAppleWalletPass(businessId: string): Promise<void>
 export function issueGoogleWalletPass(businessId: string): Promise<{ save_url: string }> {
   return apiRequest<{ save_url: string }>(`/api/v1/customer/wallet/google/${encodeURIComponent(businessId)}`, {
     method: 'POST',
+  });
+}
+
+export async function uploadBusinessAsset(
+  kind: 'logo' | 'hero',
+  file: File,
+): Promise<BusinessProfileResponse> {
+  const buildBody = () => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return fd;
+  };
+
+  const doFetch = () =>
+    fetch(`/api/v1/admin/business/assets/${encodeURIComponent(kind)}`, {
+      method: 'POST',
+      credentials: 'include',
+      body: buildBody(),
+    });
+
+  let res = await doFetch();
+  if (res.status === 401) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) {
+      res = await doFetch();
+    }
+  }
+
+  const text = await res.text();
+  const data = text ? (JSON.parse(text) as unknown) : null;
+
+  if (!res.ok) {
+    const errPayload = data as ApiErrorPayload | null;
+    throw new ApiError(
+      res.status,
+      errPayload?.error?.code ?? 'UNKNOWN_ERROR',
+      errPayload?.error?.message ?? `Error HTTP ${res.status}`,
+    );
+  }
+
+  return data as BusinessProfileResponse;
+}
+
+export function deleteBusinessAsset(kind: 'logo' | 'hero'): Promise<BusinessProfileResponse> {
+  return apiRequest<BusinessProfileResponse>(`/api/v1/admin/business/assets/${encodeURIComponent(kind)}`, {
+    method: 'DELETE',
   });
 }
