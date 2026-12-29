@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADRs) — Kupo
 
-Índice de decisiones arquitectónicas derivadas del [ERS IEEE 830 v1.1](../specs/ERS-IEEE830-Kupo.md).
+Índice de decisiones arquitectónicas derivadas del [ERS IEEE 830 v2.0](../specs/ERS-IEEE830-Kupo.md) y complementadas por los [Diseños de Arquitectura, Diagramas de Flujo y UML v2.0](../architecture/v2-wallet-design-and-uml.md).
 
 | ADR | Título | Estado |
 | :--- | :--- | :--- |
@@ -9,3 +9,6 @@
 | [0003](./0003-autenticacion-jwt-cookies-y-multitenancy.md) | Autenticación JWT en Cookies `HttpOnly`, Argon2id y Aislamiento Multi-tenant | Aceptado |
 | [0004](./0004-frontend-react-vite-tailwind-y-qr.md) | Frontend React + TypeScript (Vite + Tailwind) y Flujo QR | Aceptado |
 | [0005](./0005-contrato-api-errores-y-normalizacion.md) | Contrato API HTTP, Formato de Errores y Normalización de Datos | Aceptado |
+| [0006](./0006-recuperacion-contrasena-smtp-y-seguridad.md) | Recuperación de Contraseña por Correo Electrónico (SMTP) y Endurecimiento Anti-Enumeración | Aceptado |
+| [0007](./0007-apple-google-wallet-pases-y-criptografia.md) | Integración Nativa de Apple Wallet (`.pkpass`, PassKit, APNs) y Google Wallet (API + *Skinny* JWT) | Aceptado |
+| [0008](./0008-wallet-persistencia-concurrencia-y-despacho-cloud-run.md) | Persistencia Wallet, Concurrencia de Cuotas, Despacho en Cloud Run y Job de Vencimientos | Aceptado |
