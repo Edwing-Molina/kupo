@@ -20,11 +20,13 @@ var (
 
 // Business representa un comercio físico registrado en Kupo (tenant).
 type Business struct {
-	ID        string
-	Name      string
-	Currency  vo.Currency
-	Timezone  string
-	CreatedAt time.Time
+	ID         string
+	Name       string
+	Currency   vo.Currency
+	Timezone   string
+	Location   *Location
+	BrandColor vo.BrandColor
+	CreatedAt  time.Time
 }
 
 // New construye un negocio validando nombre, moneda ISO 4217 y zona horaria IANA.
@@ -50,12 +52,23 @@ func New(id, name, currencyRaw, timezone string, now time.Time) (*Business, erro
 	}
 
 	return &Business{
-		ID:        id,
-		Name:      name,
-		Currency:  currency,
-		Timezone:  tz,
-		CreatedAt: now.UTC(),
+		ID:         id,
+		Name:       name,
+		Currency:   currency,
+		Timezone:   tz,
+		BrandColor: vo.DefaultBrandColor(),
+		CreatedAt:  now.UTC(),
 	}, nil
+}
+
+// UpdateProfile actualiza la ubicación principal y el color de marca del negocio.
+func (b *Business) UpdateProfile(loc *Location, color vo.BrandColor) {
+	b.Location = loc
+	if color == "" {
+		b.BrandColor = vo.DefaultBrandColor()
+		return
+	}
+	b.BrandColor = color
 }
 
 // LocalDayRangeUTC calcula el rango [inicio, fin) en UTC correspondiente al día local del negocio para un instante dado.
