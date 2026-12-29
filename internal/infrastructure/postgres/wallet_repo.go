@@ -539,11 +539,12 @@ func (r *WalletRepo) GetPassSnapshot(ctx context.Context, businessID, customerID
 	return domainwallet.NormalizeSnapshot(snap), nil
 }
 
-// GetBusinessClassSnapshot carga los datos de negocio y programa necesarios para LoyaltyClass (RF14/RF18).
+// GetBusinessClassSnapshot carga los datos de negocio, imágenes de marca y programa necesarios para LoyaltyClass (RF14/RF18/RF20).
 func (r *WalletRepo) GetBusinessClassSnapshot(ctx context.Context, businessID string, now time.Time) (domainwallet.PassSnapshot, error) {
 	const q = `
 		SELECT b.id, b.name, b.latitude, b.longitude, COALESCE(b.address, ''),
 		       COALESCE(b.relevant_text, ''), COALESCE(b.brand_color, ''),
+		       COALESCE(b.logo_url, ''), COALESCE(b.hero_image_url, ''),
 		       lp.stamps_goal, lp.reward_type, COALESCE(lp.reward_value, 0),
 		       COALESCE(lp.reward_currency, ''), COALESCE(lp.reward_title, '')
 		FROM businesses b
@@ -563,6 +564,7 @@ func (r *WalletRepo) GetBusinessClassSnapshot(ctx context.Context, businessID st
 	)
 	err := querier(ctx, r.pool).QueryRow(ctx, q, businessID).Scan(
 		&snap.BusinessID, &snap.BusinessName, &lat, &lng, &addr, &relText, &brandColorRaw,
+		&snap.LogoURL, &snap.HeroImageURL,
 		&stampsGoal, &rewardType, &rewardVal, &rewardCurrency, &rewardTitle,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

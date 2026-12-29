@@ -31,11 +31,14 @@ func (r *BusinessRepo) Create(ctx context.Context, b *business.Business) error {
 	return err
 }
 
-// GetByID obtiene un negocio por su UUID incluyendo ubicación principal y color de marca (RF14).
+// GetByID obtiene un negocio por su UUID incluyendo ubicación principal, marca y activos visuales (RF14, RF20).
 func (r *BusinessRepo) GetByID(ctx context.Context, businessID string) (*business.Business, error) {
 	const q = `
 		SELECT id, name, currency, timezone, latitude, longitude,
-		       COALESCE(address, ''), COALESCE(relevant_text, ''), COALESCE(brand_color, ''), created_at
+		       COALESCE(address, ''), COALESCE(relevant_text, ''), COALESCE(brand_color, ''),
+		       COALESCE(logo_url, ''), COALESCE(logo_object_key, ''),
+		       COALESCE(hero_image_url, ''), COALESCE(hero_object_key, ''),
+		       created_at
 		FROM businesses
 		WHERE id = $1`
 	var (
@@ -45,7 +48,9 @@ func (r *BusinessRepo) GetByID(ctx context.Context, businessID string) (*busines
 		addr, relText, bColor string
 	)
 	err := querier(ctx, r.pool).QueryRow(ctx, q, businessID).Scan(
-		&b.ID, &b.Name, &currency, &b.Timezone, &lat, &lng, &addr, &relText, &bColor, &b.CreatedAt,
+		&b.ID, &b.Name, &currency, &b.Timezone, &lat, &lng, &addr, &relText, &bColor,
+		&b.LogoURL, &b.LogoObjectKey, &b.HeroImageURL, &b.HeroObjectKey,
+		&b.CreatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, business.ErrBusinessNotFound
@@ -65,6 +70,40 @@ func (r *BusinessRepo) GetByID(ctx context.Context, businessID string) (*busines
 	b.BrandColor = color
 	b.CreatedAt = b.CreatedAt.UTC()
 	return &b, nil
+}
+
+// UpdateAssets persiste las URLs públicas y claves inmutables de logo y hero banner (RF20).
+func (r *BusinessRepo) UpdateAssets(ctx context.Context, b *business.Business) error {
+	const q = `
+		UPDATE businesses
+		SET logo_url = $2,
+		    logo_object_key = $3,
+		    hero_image_url = $4,
+		    hero_object_key = $5
+		WHERE id = $1`
+
+	nullable := func(s string) *string {
+		if strings.TrimSpace(s) == "" {
+			return nil
+		}
+		v := strings.TrimSpace(s)
+		return &v
+	}
+
+	tag, err := querier(ctx, r.pool).Exec(ctx, q,
+		b.ID,
+		nullable(b.LogoURL),
+		nullable(b.LogoObjectKey),
+		nullable(b.HeroImageURL),
+		nullable(b.HeroObjectKey),
+	)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return business.ErrBusinessNotFound
+	}
+	return nil
 }
 
 // UpdateProfile actualiza ubicación principal (geofencing) y color de marca del negocio (RF14).

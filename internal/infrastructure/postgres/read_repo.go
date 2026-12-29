@@ -40,13 +40,14 @@ func (r *ReadRepo) GetCustomerPortal(ctx context.Context, customerID string, now
 	const cardsQ = `
 		SELECT b.id, b.name,
 		       COALESCE(COUNT(s.id) FILTER (WHERE s.consumed_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > $2)), 0)::int AS active_stamps,
-		       lp.stamps_goal, lp.reward_type, COALESCE(lp.reward_title, '')
+		       lp.stamps_goal, lp.reward_type, COALESCE(lp.reward_title, ''),
+		       COALESCE(b.logo_url, ''), COALESCE(b.brand_color, '#0F766E')
 		FROM business_customers bc
 		JOIN businesses b ON b.id = bc.business_id
 		JOIN loyalty_programs lp ON lp.business_id = b.id
 		LEFT JOIN stamps s ON s.business_id = b.id AND s.customer_id = bc.customer_id
 		WHERE bc.customer_id = $1
-		GROUP BY b.id, b.name, lp.stamps_goal, lp.reward_type, lp.reward_title
+		GROUP BY b.id, b.name, lp.stamps_goal, lp.reward_type, lp.reward_title, b.logo_url, b.brand_color
 		ORDER BY b.name ASC`
 	cardRows, err := r.pool.Query(ctx, cardsQ, customerID, nowUTC.UTC())
 	if err != nil {
@@ -55,7 +56,7 @@ func (r *ReadRepo) GetCustomerPortal(ctx context.Context, customerID string, now
 	defer cardRows.Close()
 	for cardRows.Next() {
 		var card readmodels.StampCardView
-		if err := cardRows.Scan(&card.BusinessID, &card.BusinessName, &card.ActiveStamps, &card.StampsGoal, &card.RewardType, &card.RewardTitle); err != nil {
+		if err := cardRows.Scan(&card.BusinessID, &card.BusinessName, &card.ActiveStamps, &card.StampsGoal, &card.RewardType, &card.RewardTitle, &card.LogoURL, &card.BrandColor); err != nil {
 			return readmodels.CustomerPortal{}, err
 		}
 		portal.StampCards = append(portal.StampCards, card)
