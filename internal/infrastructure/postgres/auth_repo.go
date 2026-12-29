@@ -31,21 +31,88 @@ func (r *BusinessRepo) Create(ctx context.Context, b *business.Business) error {
 	return err
 }
 
-// GetByID obtiene un negocio por su UUID.
+// GetByID obtiene un negocio por su UUID incluyendo ubicación principal y color de marca (RF14).
 func (r *BusinessRepo) GetByID(ctx context.Context, businessID string) (*business.Business, error) {
-	const q = `SELECT id, name, currency, timezone, created_at FROM businesses WHERE id = $1`
-	var b business.Business
-	var currency string
-	err := querier(ctx, r.pool).QueryRow(ctx, q, businessID).Scan(&b.ID, &b.Name, &currency, &b.Timezone, &b.CreatedAt)
+	const q = `
+		SELECT id, name, currency, timezone, latitude, longitude,
+		       COALESCE(address, ''), COALESCE(relevant_text, ''), COALESCE(brand_color, ''), created_at
+		FROM businesses
+		WHERE id = $1`
+	var (
+		b                     business.Business
+		currency              string
+		lat, lng              *float64
+		addr, relText, bColor string
+	)
+	err := querier(ctx, r.pool).QueryRow(ctx, q, businessID).Scan(
+		&b.ID, &b.Name, &currency, &b.Timezone, &lat, &lng, &addr, &relText, &bColor, &b.CreatedAt,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, business.ErrInvalidBusinessID
+		return nil, business.ErrBusinessNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
 	b.Currency = vo.Currency(strings.TrimSpace(currency))
+	loc, locErr := business.NewLocation(lat, lng, addr, relText)
+	if locErr == nil {
+		b.Location = loc
+	}
+	color, colErr := vo.NewBrandColor(bColor)
+	if colErr != nil {
+		color = vo.DefaultBrandColor()
+	}
+	b.BrandColor = color
 	b.CreatedAt = b.CreatedAt.UTC()
 	return &b, nil
+}
+
+// UpdateProfile actualiza ubicación principal (geofencing) y color de marca del negocio (RF14).
+func (r *BusinessRepo) UpdateProfile(ctx context.Context, b *business.Business) error {
+	const q = `
+		UPDATE businesses
+		SET latitude = $2,
+		    longitude = $3,
+		    address = $4,
+		    relevant_text = $5,
+		    brand_color = $6
+		WHERE id = $1`
+
+	var (
+		lat, lng *float64
+		addr     *string
+		relText  *string
+		color    *string
+	)
+	if b.Location != nil {
+		if b.Location.Coordinates != nil {
+			la := b.Location.Coordinates.Latitude
+			ln := b.Location.Coordinates.Longitude
+			lat = &la
+			lng = &ln
+		}
+		if b.Location.Address != "" {
+			v := b.Location.Address
+			addr = &v
+		}
+		if b.Location.RelevantText != "" {
+			v := b.Location.RelevantText
+			relText = &v
+		}
+	}
+	if b.BrandColor != "" {
+		c := b.BrandColor.String()
+		color = &c
+	}
+
+	tag, err := querier(ctx, r.pool).Exec(ctx, q, b.ID, lat, lng, addr, relText, color)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return business.ErrBusinessNotFound
+	}
+	return nil
 }
 
 // StaffRepo persiste y consulta cuentas de Administrador y Recepción.

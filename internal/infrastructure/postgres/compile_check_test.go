@@ -7,10 +7,12 @@ import (
 
 	"cupones-app/internal/application"
 	appauth "cupones-app/internal/application/auth"
+	appbusiness "cupones-app/internal/application/business"
 	appcoupon "cupones-app/internal/application/coupon"
 	appcustomer "cupones-app/internal/application/customer"
 	apployalty "cupones-app/internal/application/loyalty"
 	"cupones-app/internal/application/readmodels"
+	appwallet "cupones-app/internal/application/wallet"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -37,6 +39,12 @@ var (
 	_ appcoupon.BusinessLinker          = (*CustomerRepo)(nil)
 	_ readmodels.CustomerPortalReader   = (*ReadRepo)(nil)
 	_ readmodels.BusinessSummaryReader  = (*ReadRepo)(nil)
+	_ appbusiness.Repository            = (*BusinessRepo)(nil)
+	_ appwallet.PassStore               = (*WalletRepo)(nil)
+	_ appwallet.AppleRegistrationStore  = (*WalletRepo)(nil)
+	_ appwallet.GoogleQuotaStore        = (*WalletRepo)(nil)
+	_ appwallet.ExpiryNotificationStore = (*WalletRepo)(nil)
+	_ appwallet.SnapshotReader          = (*WalletRepo)(nil)
 )
 
 func TestIsUniqueViolationAndNewPoolError(t *testing.T) {
