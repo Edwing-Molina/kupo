@@ -739,7 +739,23 @@ func (h *apiHandler) handleCustomerPortal(w http.ResponseWriter, r *http.Request
 		writeError(w, h.logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, portal)
+	var appleEnabled, googleEnabled bool
+	if h.walletSvc != nil {
+		st := h.walletSvc.ProviderStatus()
+		appleEnabled = st.AppleEnabled
+		googleEnabled = st.GoogleEnabled
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"CustomerID":            portal.CustomerID,
+		"Name":                  portal.Name,
+		"Phone":                 portal.Phone,
+		"QRToken":               portal.QRToken,
+		"StampCards":            portal.StampCards,
+		"Coupons":               portal.Coupons,
+		"Redemptions":           portal.Redemptions,
+		"apple_wallet_enabled":  appleEnabled,
+		"google_wallet_enabled": googleEnabled,
+	})
 }
 
 func (h *apiHandler) handleBusinessSummary(w http.ResponseWriter, r *http.Request) {

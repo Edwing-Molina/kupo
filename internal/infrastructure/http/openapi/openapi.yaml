@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Kupo API
-  version: 1.0.0
+  version: 2.1.0
   description: >-
     API REST multi-negocio para programas de lealtad por sellos/visitas y cupones de descuento o recompensa.
     La autenticación utiliza cookies `HttpOnly` (`kupo_access` y `kupo_refresh`).
@@ -23,7 +23,9 @@ tags:
   - name: Reception
     description: Panel de Recepción en mostrador (QR/teléfono, sellos y redenciones)
   - name: Customer
-    description: Portal del Cliente (QR personal, tarjetas de sellos y cupones)
+    description: Portal del Cliente (QR personal, tarjetas de sellos, cupones y Apple/Google Wallet)
+  - name: Wallet
+    description: Apple PassKit Web Service v1 y job interno de alertas de cupones por vencer
 
 components:
   securitySchemes:
@@ -488,4 +490,184 @@ paths:
       summary: Portal consolidado del Cliente (RF11)
       responses:
         "200":
-          description: QR personal, tarjetas de sellos, cupones personales + públicos e historial
+          description: QR personal, tarjetas de sellos (con LogoURL y BrandColor del negocio), cupones personales + públicos, historial y banderas apple_wallet_enabled / google_wallet_enabled
+
+  /api/v1/auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Solicitar enlace de recuperación de contraseña por correo (RF13)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          description: Respuesta uniforme anti-enumeración
+        "422":
+          description: Correo inválido
+        "503":
+          description: SMTP no configurado en producción
+
+  /api/v1/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Confirmar restablecimiento de contraseña y revocar sesiones (RF13)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, new_password]
+              properties:
+                token: { type: string }
+                new_password: { type: string, minLength: 8, maxLength: 128 }
+      responses:
+        "200":
+          description: Contraseña actualizada
+        "400":
+          description: Token inválido/expirado o contraseña débil
+
+  /api/v1/admin/business/profile:
+    get:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Consultar ubicación principal, marca y URLs de imágenes del negocio (RF14, RF20)
+      responses:
+        "200":
+          description: Perfil extendido del negocio incluyendo logo_url, hero_image_url y storage_enabled
+    put:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Actualizar ubicación principal (geofencing) y color de marca del pase (RF14)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                latitude: { type: number, nullable: true, minimum: -90, maximum: 90 }
+                longitude: { type: number, nullable: true, minimum: -180, maximum: 180 }
+                address: { type: string, maxLength: 200 }
+                relevant_text: { type: string, maxLength: 120 }
+                brand_color: { type: string, nullable: true, pattern: "^#[0-9A-Fa-f]{6}$" }
+      responses:
+        "200":
+          description: Ubicación y marca actualizadas
+        "422":
+          description: Coordenadas, texto o color inválidos
+
+  /api/v1/admin/business/assets/{kind}:
+    post:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Subir y optimizar imagen de marca (logo o banner hero) en S3/R2 (RF20)
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [logo, hero]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Imagen PNG o JPEG de máximo 2 MiB
+      responses:
+        "200":
+          description: Imagen procesada, almacenada con caché inmutable y perfil actualizado
+        "413":
+          description: Archivo excede el límite máximo de 2 MiB
+        "422":
+          description: Tipo de asset inválido, formato distinto a PNG/JPEG o dimensiones superiores a 4096x4096
+        "429":
+          description: Límite de subidas por minuto excedido
+        "503":
+          description: Almacenamiento S3/R2 no configurado en el servidor
+    delete:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Eliminar imagen de marca (logo o banner hero) del negocio (RF20)
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [logo, hero]
+      responses:
+        "200":
+          description: Imagen eliminada del perfil y del almacenamiento S3/R2
+        "422":
+          description: Tipo de asset inválido
+        "503":
+          description: Almacenamiento S3/R2 no configurado en el servidor
+
+  /api/v1/customer/wallet/apple/{business_id}:
+    post:
+      tags: [Customer]
+      security: [{ cookieAuth: [] }]
+      summary: Emitir y descargar Tarjeta de Sellos firmada para Apple Wallet (.pkpass) (RF15)
+      parameters:
+        - name: business_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Archivo binario .pkpass firmado (application/vnd.apple.pkpass)
+        "404":
+          description: Cliente no inscrito o programa no configurado
+        "503":
+          description: Apple Wallet no habilitado
+
+  /api/v1/customer/wallet/google/{business_id}:
+    post:
+      tags: [Customer]
+      security: [{ cookieAuth: [] }]
+      summary: Emitir enlace skinny Save to Google Wallet (RF16)
+      parameters:
+        - name: business_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: URL oficial Save to Google Wallet con JWT RS256 por referencia
+        "404":
+          description: Cliente no inscrito o programa no configurado
+        "503":
+          description: Google Wallet no habilitado
+
+  /api/v1/internal/jobs/expiring-coupons:
+    post:
+      tags: [Wallet]
+      summary: Job interno idempotente de notificaciones push para cupones por vencer (RF19)
+      parameters:
+        - name: X-Internal-Job-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Contadores agregados (evaluated, notified, skipped_duplicate, skipped_quota, failed)
+        "401":
+          description: Secreto inválido
+        "403":
+          description: Cabecera de navegador rechazada
+        "503":
+          description: INTERNAL_JOB_SECRET no configurado

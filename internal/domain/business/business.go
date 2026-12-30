@@ -20,11 +20,17 @@ var (
 
 // Business representa un comercio físico registrado en Kupo (tenant).
 type Business struct {
-	ID        string
-	Name      string
-	Currency  vo.Currency
-	Timezone  string
-	CreatedAt time.Time
+	ID            string
+	Name          string
+	Currency      vo.Currency
+	Timezone      string
+	Location      *Location
+	BrandColor    vo.BrandColor
+	LogoURL       string
+	LogoObjectKey string
+	HeroImageURL  string
+	HeroObjectKey string
+	CreatedAt     time.Time
 }
 
 // New construye un negocio validando nombre, moneda ISO 4217 y zona horaria IANA.
@@ -50,12 +56,52 @@ func New(id, name, currencyRaw, timezone string, now time.Time) (*Business, erro
 	}
 
 	return &Business{
-		ID:        id,
-		Name:      name,
-		Currency:  currency,
-		Timezone:  tz,
-		CreatedAt: now.UTC(),
+		ID:         id,
+		Name:       name,
+		Currency:   currency,
+		Timezone:   tz,
+		BrandColor: vo.DefaultBrandColor(),
+		CreatedAt:  now.UTC(),
 	}, nil
+}
+
+// UpdateProfile actualiza la ubicación principal y el color de marca del negocio.
+func (b *Business) UpdateProfile(loc *Location, color vo.BrandColor) {
+	b.Location = loc
+	if color == "" {
+		b.BrandColor = vo.DefaultBrandColor()
+		return
+	}
+	b.BrandColor = color
+}
+
+// AssetObjectKey devuelve la clave actual del objeto en Object Storage para el tipo indicado.
+func (b *Business) AssetObjectKey(kind AssetKind) string {
+	switch kind {
+	case AssetLogo:
+		return b.LogoObjectKey
+	case AssetHero:
+		return b.HeroObjectKey
+	default:
+		return ""
+	}
+}
+
+// SetAsset asigna URL pública y clave inmutable del asset visual del negocio (RF20).
+func (b *Business) SetAsset(kind AssetKind, publicURL, objectKey string) {
+	switch kind {
+	case AssetLogo:
+		b.LogoURL = strings.TrimSpace(publicURL)
+		b.LogoObjectKey = strings.TrimSpace(objectKey)
+	case AssetHero:
+		b.HeroImageURL = strings.TrimSpace(publicURL)
+		b.HeroObjectKey = strings.TrimSpace(objectKey)
+	}
+}
+
+// ClearAsset elimina las referencias del asset visual del negocio (RF20).
+func (b *Business) ClearAsset(kind AssetKind) {
+	b.SetAsset(kind, "", "")
 }
 
 // LocalDayRangeUTC calcula el rango [inicio, fin) en UTC correspondiente al día local del negocio para un instante dado.

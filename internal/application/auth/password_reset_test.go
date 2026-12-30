@@ -218,3 +218,79 @@ func TestPasswordReset_UnknownEmail_DoesNotLeak(t *testing.T) {
 		t.Fatalf("expected ErrInvalidEmail, got %v", err)
 	}
 }
+
+func TestPasswordReset_Hardening_ADR0006(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	staffRepo := &fakeResetStaffRepo{
+		byEmail: map[string]*domainauth.StaffUser{
+			"dual@cafe.com": {ID: "staff-inactive", Email: "dual@cafe.com", Status: domainauth.StaffStatusInactive},
+		},
+		updated: map[string]string{},
+	}
+	custRepo := &fakeResetCustomerRepo{
+		byEmail: map[string]*customer.Customer{
+			"dual@cafe.com": {ID: "cust-1", Email: "dual@cafe.com"},
+		},
+		updated: map[string]string{},
+	}
+	resetStore := newFakeResetStore()
+	mailer := &fakeMailer{err: errors.New("smtp connection refused")}
+
+	svc := appauth.NewPasswordResetService(
+		fakeTx{},
+		staffRepo,
+		custRepo,
+		resetStore,
+		&fakeResetRefreshStore{},
+		fakeHasher{},
+		fakeResetTokGen{},
+		mailer,
+		fakeClock{now: now},
+		&fakeResetIDs{},
+		"https://kupo.pages.dev",
+	)
+
+	// Inactive staff must fall through to active customer AND SMTP failure must return nil (anti-enumeration).
+	if err := svc.RequestReset(context.Background(), "dual@cafe.com"); err != nil {
+		t.Fatalf("expected nil on SMTP failure (anti-enumeration), got %v", err)
+	}
+	if len(resetStore.tokens) != 1 {
+		t.Fatalf("expected reset token persisted for customer account")
+	}
+
+	// Password < 8 and > 128 bytes must fail with ErrResetWeakPassword without consuming token.
+	if err := svc.ResetPassword(context.Background(), "raw-reset-token-123", "short"); !errors.Is(err, appauth.ErrResetWeakPassword) {
+		t.Fatalf("expected ErrResetWeakPassword for <8 bytes, got %v", err)
+	}
+	tooLong := strings.Repeat("a", 129)
+	if err := svc.ResetPassword(context.Background(), "raw-reset-token-123", tooLong); !errors.Is(err, appauth.ErrResetWeakPassword) {
+		t.Fatalf("expected ErrResetWeakPassword for >128 bytes, got %v", err)
+	}
+
+	// Valid password succeeds, updates customer hash, and revokes active refresh tokens.
+	refreshStore := &fakeResetRefreshStore{}
+	svcWithRefresh := appauth.NewPasswordResetService(
+		fakeTx{}, staffRepo, custRepo, resetStore, refreshStore, fakeHasher{}, fakeResetTokGen{}, mailer, fakeClock{now: now}, &fakeResetIDs{}, "https://kupo.pages.dev",
+	)
+	if err := svcWithRefresh.ResetPassword(context.Background(), "raw-reset-token-123", "validpass123"); err != nil {
+		t.Fatalf("expected valid reset to succeed, got %v", err)
+	}
+	if custRepo.updated["cust-1"] != "hashed:validpass123" {
+		t.Fatalf("expected customer password updated, got %q", custRepo.updated["cust-1"])
+	}
+	if len(refreshStore.revokedUsers) != 1 || refreshStore.revokedUsers[0] != "CUSTOMER:cust-1" {
+		t.Fatalf("expected customer sessions revoked, got %v", refreshStore.revokedUsers)
+	}
+
+	// Expired token (> 30 min) must fail with ErrInvalidResetToken.
+	_ = svcWithRefresh.RequestReset(context.Background(), "dual@cafe.com")
+	expiredSvc := appauth.NewPasswordResetService(
+		fakeTx{}, staffRepo, custRepo, resetStore, refreshStore, fakeHasher{}, fakeResetTokGen{}, mailer,
+		fakeClock{now: now.Add(31 * time.Minute)}, &fakeResetIDs{}, "https://kupo.pages.dev",
+	)
+	if err := expiredSvc.ResetPassword(context.Background(), "raw-reset-token-123", "validpass123"); !errors.Is(err, appauth.ErrInvalidResetToken) {
+		t.Fatalf("expected ErrInvalidResetToken for expired token, got %v", err)
+	}
+}

@@ -9,13 +9,16 @@ import (
 
 	"cupones-app/internal/application"
 	appauth "cupones-app/internal/application/auth"
+	appbusiness "cupones-app/internal/application/business"
 	appcustomer "cupones-app/internal/application/customer"
+	appwallet "cupones-app/internal/application/wallet"
 	domainauth "cupones-app/internal/domain/auth"
 	"cupones-app/internal/domain/business"
 	"cupones-app/internal/domain/coupon"
 	"cupones-app/internal/domain/customer"
 	"cupones-app/internal/domain/loyalty"
 	"cupones-app/internal/domain/vo"
+	domainwallet "cupones-app/internal/domain/wallet"
 )
 
 const maxJSONBodyBytes = 1 << 20 // 1 MiB (ADR 0003)
@@ -70,8 +73,8 @@ func mapError(err error) (status int, code, message string) {
 	case errors.Is(err, appauth.ErrInvalidResetToken):
 		return http.StatusBadRequest, "INVALID_RESET_TOKEN", "El enlace de recuperación es inválido o ha expirado"
 	case errors.Is(err, appauth.ErrResetWeakPassword):
-		return http.StatusBadRequest, "WEAK_PASSWORD", "La contraseña debe tener al menos 8 caracteres"
-	case errors.Is(err, domainauth.ErrUnauthorized):
+		return http.StatusBadRequest, "WEAK_PASSWORD", "La contraseña debe tener entre 8 y 128 caracteres"
+	case errors.Is(err, domainauth.ErrUnauthorized), errors.Is(err, domainwallet.ErrWalletUnauthorized):
 		return http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired credentials"
 	case errors.Is(err, domainauth.ErrForbidden), errors.Is(err, domainauth.ErrStaffInactive),
 		errors.Is(err, coupon.ErrCouponNotOwnedByCustomer):
@@ -82,8 +85,19 @@ func mapError(err error) (status int, code, message string) {
 		return http.StatusNotFound, "CUSTOMER_NOT_FOUND", "customer not found"
 	case errors.Is(err, appauth.ErrStaffNotFound):
 		return http.StatusNotFound, "STAFF_NOT_FOUND", "staff user not found"
+	case errors.Is(err, business.ErrBusinessNotFound), errors.Is(err, appwallet.ErrCustomerNotEnrolledInBusiness),
+		errors.Is(err, domainwallet.ErrWalletPassNotFound):
+		return http.StatusNotFound, "NOT_FOUND", "resource not found"
 	case errors.Is(err, loyalty.ErrLoyaltyProgramNotConfigured):
 		return http.StatusNotFound, "LOYALTY_PROGRAM_NOT_CONFIGURED", "loyalty program is not configured"
+	case errors.Is(err, domainwallet.ErrWalletDeviceLimitReached):
+		return http.StatusConflict, "WALLET_DEVICE_LIMIT_REACHED", "maximum registered devices per pass reached"
+	case errors.Is(err, appwallet.ErrWalletProviderUnavailable):
+		return http.StatusServiceUnavailable, "WALLET_PROVIDER_UNAVAILABLE", "wallet provider is not configured"
+	case errors.Is(err, appbusiness.ErrStorageUnavailable):
+		return http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "object storage is not configured"
+	case errors.Is(err, appbusiness.ErrImageTooLarge):
+		return http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", err.Error()
 	case errors.Is(err, coupon.ErrCouponCodeAlreadyExists):
 		return http.StatusConflict, "COUPON_CODE_ALREADY_EXISTS", "coupon code already exists"
 	case errors.Is(err, appauth.ErrEmailAlreadyExists):
@@ -119,9 +133,16 @@ func isValidationError(err error) bool {
 	return errors.Is(err, vo.ErrInvalidCurrency) ||
 		errors.Is(err, vo.ErrNegativeMoney) ||
 		errors.Is(err, vo.ErrInvalidPhone) ||
+		errors.Is(err, vo.ErrInvalidCoordinates) ||
+		errors.Is(err, vo.ErrInvalidBrandColor) ||
 		errors.Is(err, business.ErrInvalidBusinessID) ||
 		errors.Is(err, business.ErrInvalidBusinessName) ||
 		errors.Is(err, business.ErrInvalidTimezone) ||
+		errors.Is(err, business.ErrInvalidAddress) ||
+		errors.Is(err, business.ErrInvalidRelevantText) ||
+		errors.Is(err, business.ErrInvalidAssetKind) ||
+		errors.Is(err, appbusiness.ErrInvalidImage) ||
+		errors.Is(err, appbusiness.ErrImageDimensionsExceeded) ||
 		errors.Is(err, domainauth.ErrInvalidRole) ||
 		errors.Is(err, domainauth.ErrInvalidEmail) ||
 		errors.Is(err, domainauth.ErrInvalidStaffData) ||
@@ -138,5 +159,8 @@ func isValidationError(err error) bool {
 		errors.Is(err, coupon.ErrInvalidDiscount) ||
 		errors.Is(err, coupon.ErrInvalidDateRange) ||
 		errors.Is(err, coupon.ErrInvalidMaxUses) ||
-		errors.Is(err, coupon.ErrInvalidOrderAmount)
+		errors.Is(err, coupon.ErrInvalidOrderAmount) ||
+		errors.Is(err, domainwallet.ErrInvalidWalletPlatform) ||
+		errors.Is(err, domainwallet.ErrInvalidDeviceID) ||
+		errors.Is(err, domainwallet.ErrInvalidPushToken)
 }

@@ -48,6 +48,12 @@ type BusinessLinker interface {
 	LinkCustomer(ctx context.Context, businessID, customerID string) error
 }
 
+// WalletNotifier notifica cambios de sellos/programa a pases Wallet sin acoplar paquetes de aplicación.
+type WalletNotifier interface {
+	NotifyCustomerPassChanged(businessID, customerID, message string, notifyPush bool)
+	NotifyBusinessPassesChanged(businessID string, updateClassOnly bool)
+}
+
 // Service orquesta los casos de uso del programa de lealtad por sellos.
 type Service struct {
 	tx         application.TxManager
@@ -59,6 +65,12 @@ type Service struct {
 	clk        clock.Clock
 	ids        clock.IDGenerator
 	tokens     clock.TokenGenerator
+	wallet     WalletNotifier
+}
+
+// SetWalletNotifier inyecta opcionalmente el notificador de pases Wallet (RF18).
+func (s *Service) SetWalletNotifier(w WalletNotifier) {
+	s.wallet = w
 }
 
 // NewService construye el servicio de aplicación de lealtad.
@@ -95,6 +107,10 @@ func (s *Service) ConfigureProgram(ctx context.Context, params domainloyalty.Pro
 	if err := s.programs.Upsert(ctx, prog); err != nil {
 		return nil, fmt.Errorf("upsert loyalty program: %w", err)
 	}
+	if s.wallet != nil {
+		// StampsGoal y RewardSummary viven en LoyaltyObject de Google Wallet, por lo que sincronizamos objetos también (H2).
+		s.wallet.NotifyBusinessPassesChanged(prog.BusinessID, false)
+	}
 	return prog, nil
 }
 
@@ -122,7 +138,10 @@ func (s *Service) GrantStamp(ctx context.Context, in GrantStampInput) (GrantStam
 		return GrantStampOutput{}, application.ErrMissingIdempotencyKey
 	}
 
-	var out GrantStampOutput
+	var (
+		out      GrantStampOutput
+		replayed bool
+	)
 	err := s.tx.WithinTx(ctx, func(txCtx context.Context) error {
 		if err := s.stamps.LockCustomer(txCtx, in.BusinessID, in.CustomerID); err != nil {
 			return fmt.Errorf("lock customer loyalty: %w", err)
@@ -161,6 +180,7 @@ func (s *Service) GrantStamp(ctx context.Context, in GrantStampInput) (GrantStam
 				StampsGoal:   prog.StampsGoal,
 				RewardCoupon: reward,
 			}
+			replayed = true
 			return nil
 		}
 
@@ -256,6 +276,13 @@ func (s *Service) GrantStamp(ctx context.Context, in GrantStampInput) (GrantStam
 	})
 	if err != nil {
 		return GrantStampOutput{}, err
+	}
+	if !replayed && s.wallet != nil {
+		msg := fmt.Sprintf("Ahora tienes %d/%d sellos", out.ActiveStamps, out.StampsGoal)
+		if out.RewardCoupon != nil {
+			msg = fmt.Sprintf("¡Meta alcanzada! Ganaste el cupón %s", out.RewardCoupon.Code)
+		}
+		s.wallet.NotifyCustomerPassChanged(in.BusinessID, in.CustomerID, msg, true)
 	}
 	return out, nil
 }

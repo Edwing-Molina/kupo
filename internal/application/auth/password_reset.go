@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"time"
@@ -17,13 +18,15 @@ import (
 const (
 	// PasswordResetTTL es la vigencia máxima de un enlace de recuperación de contraseña.
 	PasswordResetTTL = 30 * time.Minute
+	// passwordResetEmailTimeout acota el tiempo máximo de envío SMTP (RNF11 / ADR 0006).
+	passwordResetEmailTimeout = 5 * time.Second
 )
 
 var (
 	// ErrInvalidResetToken indica que el token de recuperación no existe, expiró o ya fue utilizado.
 	ErrInvalidResetToken = errors.New("invalid or expired password reset token")
-	// ErrResetWeakPassword indica que la nueva contraseña no cumple la longitud mínima.
-	ErrResetWeakPassword = errors.New("password must be at least 8 characters")
+	// ErrResetWeakPassword indica que la nueva contraseña está fuera del rango seguro [8, 128] bytes.
+	ErrResetWeakPassword = errors.New("password must be between 8 and 128 characters")
 )
 
 // EmailSender envía correos transaccionales (puerto de salida).
@@ -80,6 +83,12 @@ type PasswordResetService struct {
 	clk        clock.Clock
 	ids        clock.IDGenerator
 	appBaseURL string
+	logger     *slog.Logger
+}
+
+// SetLogger configura opcionalmente un logger estructurado para registrar errores técnicos SMTP sin PII/tokens.
+func (s *PasswordResetService) SetLogger(l *slog.Logger) {
+	s.logger = l
 }
 
 // NewPasswordResetService construye el servicio de recuperación de contraseña.
@@ -159,8 +168,14 @@ func (s *PasswordResetService) RequestReset(ctx context.Context, rawEmail string
 	}
 
 	resetURL := fmt.Sprintf("%s/reset-password?token=%s", s.appBaseURL, rawToken)
-	if err := s.mailer.SendPasswordReset(ctx, normalized, resetURL); err != nil {
-		return fmt.Errorf("send password reset email: %w", err)
+	sendCtx, cancel := context.WithTimeout(ctx, passwordResetEmailTimeout)
+	defer cancel()
+	if err := s.mailer.SendPasswordReset(sendCtx, normalized, resetURL); err != nil {
+		// Anti-enumeración (RF13 / ADR 0006): no exponer fallos SMTP como oráculo de existencia ni loggear token/URL.
+		if s.logger != nil {
+			s.logger.Warn("password reset email delivery failed", "err", err)
+		}
+		return nil
 	}
 	return nil
 }
@@ -171,7 +186,7 @@ func (s *PasswordResetService) ResetPassword(ctx context.Context, rawToken, newP
 	if trimmed == "" {
 		return ErrInvalidResetToken
 	}
-	if len(newPassword) < 8 {
+	if len(newPassword) < 8 || len(newPassword) > 128 {
 		return ErrResetWeakPassword
 	}
 
@@ -211,10 +226,7 @@ func (s *PasswordResetService) ResetPassword(ctx context.Context, rawToken, newP
 
 func (s *PasswordResetService) findAccountByEmail(ctx context.Context, email string) (string, string, bool, error) {
 	st, err := s.staff.GetByEmail(ctx, email)
-	if err == nil && st != nil {
-		if st.Status != domainauth.StaffStatusActive {
-			return "", "", false, nil
-		}
+	if err == nil && st != nil && st.Status == domainauth.StaffStatusActive {
 		return st.ID, "STAFF", true, nil
 	}
 	if err != nil && !errors.Is(err, ErrStaffNotFound) {
