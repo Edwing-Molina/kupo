@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.3.0](https://github.com/Edwing-Molina/kupo/compare/v1.2.1...v1.3.0) (2026-12-30)
+
+
+### Features
+
+* **app:** add wallet and business profile use cases and harden password reset ([c4e86dd](https://github.com/Edwing-Molina/kupo/commit/c4e86ddd605bf8f6087c40ff6f320f3684a4e5f6))
+* **db:** add business wallet assets migration and postgres asset queries ([c179850](https://github.com/Edwing-Molina/kupo/commit/c179850a3d6ca19dc93e8e3999c5daf3fe5ae970))
+* **db:** add wallet and business location migration and postgres wallet repo ([2daa4b4](https://github.com/Edwing-Molina/kupo/commit/2daa4b46e131dd172305aebeecb7fd0455eee21c))
+* **domain:** add business brand asset kind and Wallet/Portal image fields ([0cbf46c](https://github.com/Edwing-Molina/kupo/commit/0cbf46cd137e7a4c7db233f70bf0107b198c351f))
+* **domain:** add WGS 84 coordinates, brand color, location and wallet entities ([3b63752](https://github.com/Edwing-Molina/kupo/commit/3b6375208877e457f40c9ef7775079a8e4c8fc88))
+* **http:** add Apple and Google Wallet adapters, PassKit and expiry job ([4dd51b9](https://github.com/Edwing-Molina/kupo/commit/4dd51b9da722fc806afeb5d744f6da0a344b282d))
+* **storage:** add stdlib image optimizer, S3 SigV4 client, Wallet visual sync and HTTP asset endpoints ([f9ceded](https://github.com/Edwing-Molina/kupo/commit/f9ceded4257fda4a07178ce53c15ec6944b97472))
+* **wallet,storage:** add Apple/Google Wallet passes, geofencing, expiry alerts and R2 brand assets (v2.0–v2.1) ([5174bd6](https://github.com/Edwing-Molina/kupo/commit/5174bd677d49a4aa39ae014d60b0f0ef56b1b548))
+* **web:** add business location tab, Wallet pass actions and reset headers ([afe3dcb](https://github.com/Edwing-Molina/kupo/commit/afe3dcb8039b2dbd0dfffa23e1b8ccd23bffda74))
+* **web:** add logo and hero banner uploader in Admin and branded StampCards in Portal ([27c3722](https://github.com/Edwing-Molina/kupo/commit/27c372225517dbb6367e50407b50958928486770))
+
+
+### Code Refactoring
+
+* **api:** resolve golangci-lint findings in main, config and middleware ([19e12a8](https://github.com/Edwing-Molina/kupo/commit/19e12a8bb19da423e1c6df223937c455e52c621a))
+
 ## [1.2.1](https://github.com/Edwing-Molina/kupo/compare/v1.2.0...v1.2.1) (2026-12-18)
 
 
