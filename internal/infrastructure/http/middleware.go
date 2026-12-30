@@ -165,7 +165,7 @@ func csrfMiddleware(allowedOrigins []string, env string, logger *slog.Logger) fu
 						return
 					}
 					allowMultipart := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, businessAssetsPrefix)
-					if mediaType != "application/json" && !(allowMultipart && mediaType == "multipart/form-data") {
+					if mediaType != "application/json" && (!allowMultipart || mediaType != "multipart/form-data") {
 						writeError(w, logger, errBadRequest)
 						return
 					}

@@ -32,7 +32,7 @@ var (
 	// ErrInvalidPublicAPIURL indica que PUBLIC_API_URL debe usar https:// en producción cuando Apple Wallet está activo.
 	ErrInvalidPublicAPIURL = errors.New("PUBLIC_API_URL must be a valid https URL in production when Apple Wallet is enabled")
 	// ErrInvalidGoogleWalletOrigins indica que ALLOWED_ORIGINS/APP_BASE_URL es inválido para Google Wallet en producción.
-	ErrInvalidGoogleWalletOrigins = errors.New("Google Wallet requires explicit https ALLOWED_ORIGINS without wildcards in production")
+	ErrInvalidGoogleWalletOrigins = errors.New("google wallet requires explicit https ALLOWED_ORIGINS without wildcards in production")
 	// ErrInvalidS3Config indica parámetros S3/R2 inválidos o inseguros en producción (RNF13).
 	ErrInvalidS3Config = errors.New("invalid S3 object storage configuration")
 )

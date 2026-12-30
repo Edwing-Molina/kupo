@@ -79,7 +79,8 @@ func run(logger *slog.Logger) error {
 
 	// Recuperación de contraseña fail-closed en producción (ADR 0006): LogSender prohibido en ENV=production.
 	var passwordResetSvc *appauth.PasswordResetService
-	if cfg.SMTPHost != "" {
+	switch {
+	case cfg.SMTPHost != "":
 		mailer := infraemail.NewSMTPSender(infraemail.SMTPConfig{
 			Host: cfg.SMTPHost,
 			Port: cfg.SMTPPort,
@@ -89,11 +90,11 @@ func run(logger *slog.Logger) error {
 		})
 		passwordResetSvc = appauth.NewPasswordResetService(txMgr, staffRepo, custRepo, resetRepo, refreshRepo, hasher, jwtMgr, mailer, clk, idGen, cfg.AppBaseURL)
 		passwordResetSvc.SetLogger(logger)
-	} else if cfg.Env != "production" {
+	case cfg.Env != "production":
 		mailer := infraemail.NewLogSender(logger)
 		passwordResetSvc = appauth.NewPasswordResetService(txMgr, staffRepo, custRepo, resetRepo, refreshRepo, hasher, jwtMgr, mailer, clk, idGen, cfg.AppBaseURL)
 		passwordResetSvc.SetLogger(logger)
-	} else {
+	default:
 		logger.Warn("SMTP_HOST not configured in production; password reset disabled (503 fail-closed)")
 	}
 
