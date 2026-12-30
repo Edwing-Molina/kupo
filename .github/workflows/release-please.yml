@@ -1,8 +1,9 @@
 name: Release Please
 
+# Disparo exclusivamente manual: no crear PRs de release automáticamente al mergear a main.
+# Solo se ejecuta cuando el usuario indica expresamente que desea liberar una versión.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -24,6 +25,7 @@ jobs:
         id: release
         uses: googleapis/release-please-action@v4
         with:
+          target-branch: main
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 

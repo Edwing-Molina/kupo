@@ -74,5 +74,6 @@ Toda nueva feature o cambio relevante sigue este flujo secuencial. **No se avanz
    - Ejecutar `go mod tidy`, `go test -race -cover ./...`, verificación de build/UI en frontend y revisión con `verifier` y `security-auditor`.
    - **V&V de Fase 4:** Validar umbrales de cobertura, cero regresiones y cumplimiento verificable de todos los criterios de aceptación del ERS.
 5. **Fase 5 — Integración, Release y Deploy (`05-ci-release`)**
-   - Pull Request con Conventional Commits, validación de pipelines de GitHub Actions, migraciones de BD, versionado y despliegue.
-   - **V&V de Fase 5:** Verificar CI/CD en verde y validar el comportamiento en el entorno desplegado.
+   - Pull Request con Conventional Commits y validación de pipelines de GitHub Actions.
+   - **Política estricta de liberación:** **Nunca** liberar versiones, ejecutar `Release Please`, mergear PRs de release ni desplegar a producción hasta que el usuario lo indique explícitamente. `Release Please` solo se dispara de forma manual (`workflow_dispatch`).
+   - **V&V de Fase 5:** Verificar CI/CD en verde y, cuando el usuario autorice liberar, validar migraciones y el comportamiento en el entorno desplegado.

@@ -38,3 +38,9 @@ Ejemplos:
 3. `golangci-lint run` (cero warnings o errores).
 4. `go test -race -cover ./...` (todos los tests en verde sin data races).
 5. Verificar que **no** existan secretos, tokens, `.env` ni credenciales hardcodeadas en el diff.
+
+## 4. Política de Releases y Deploy
+
+- **No se libera ni despliega sin instrucción explícita del usuario.**
+- El workflow [release-please.yml](../../.github/workflows/release-please.yml) opera exclusivamente por disparo manual (`workflow_dispatch`), **nunca** automáticamente al hacer merge a `main`, para evitar crear PRs de release en cada merge.
+- Cuando el usuario indique expresamente que es momento de liberar, se dispara manualmente `Release Please` para generar la PR de versión y posteriormente el tag/deploy tras su aprobación.
