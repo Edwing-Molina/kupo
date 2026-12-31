@@ -55,7 +55,7 @@ export function isSafeGoogleMapsURL(raw?: string | null): raw is string {
   if (!trimmed || trimmed.length > MAX_DISPLAY_MAPS_URL_LEN) return false;
   if (trimmed.includes('\\') || RE_FORBIDDEN_URL_CHARS.test(trimmed)) return false;
   const lower = trimmed.toLowerCase();
-  if (lower.includes('%2f') || lower.includes('%5c') || lower.includes('%2e')) return false;
+  if (lower.includes('%5c') || lower.includes('%2e')) return false;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return false;

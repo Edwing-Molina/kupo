@@ -12,6 +12,12 @@ describe('RF23 / RNF15 frontend Google Maps URL safety and parsing', () => {
     assert.equal(isSafeGoogleMapsURL('https://maps.app.goo.gl/CafeKupo123'), true);
     assert.equal(isSafeGoogleMapsURL('https://goo.gl/maps/abc123'), true);
     assert.equal(isSafeGoogleMapsURL('https://www.google.com/maps/place/Cafe/@20.96,-89.59,17z'), true);
+    assert.equal(
+      isSafeGoogleMapsURL(
+        'https://www.google.com/maps/place/Pavia+barber/@20.967306,-89.591957,20z/data=!4m6!3m5!1s0x8f56711c059eadb1:0x3d488b892aa64493!8m2!3d20.96741!4d-89.5917982!16s%2Fg%2F1ptxstln5!18m1!1e1',
+      ),
+      true,
+    );
     assert.equal(isSafeGoogleMapsURL('https://www.google.com.mx/maps/search/?api=1&query=20.96,-89.59'), true);
     assert.equal(isSafeGoogleMapsURL('https://maps.google.com/?q=20.96,-89.59'), true);
 

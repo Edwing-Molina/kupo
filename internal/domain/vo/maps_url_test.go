@@ -54,6 +54,11 @@ func TestNewMapsURL(t *testing.T) {
 			want: "https://google.com/maps",
 		},
 		{
+			name: "valid google maps place URL with Knowledge Graph %2F in /data=!16s%2Fg%2F",
+			raw:  "https://www.google.com/maps/place/Pavia+barber/@20.967306,-89.591957,20z/data=!4m6!3m5!1s0x8f56711c059eadb1:0x3d488b892aa64493!8m2!3d20.96741!4d-89.5917982!16s%2Fg%2F1ptxstln5!18m1!1e1",
+			want: "https://www.google.com/maps/place/Pavia+barber/@20.967306,-89.591957,20z/data=!4m6!3m5!1s0x8f56711c059eadb1:0x3d488b892aa64493!8m2!3d20.96741!4d-89.5917982!16s%2Fg%2F1ptxstln5!18m1!1e1",
+		},
+		{
 			name: "valid regional google.es/maps/",
 			raw:  "https://www.google.es/maps/search/?api=1&query=20.967370,-89.592586",
 			want: "https://www.google.es/maps/search/?api=1&query=20.967370,-89.592586",

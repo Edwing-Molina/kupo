@@ -123,7 +123,8 @@ func parseAndValidateGoogleMapsURL(trimmed string, maxRunes int) (string, error)
 
 func hasUnsafePathSegments(u *url.URL) bool {
 	escapedLower := strings.ToLower(u.EscapedPath())
-	if strings.Contains(escapedLower, "%2f") || strings.Contains(escapedLower, "%5c") || strings.Contains(escapedLower, "%2e") {
+	// Bloquea backslash y puntos percent-encoded (%2e); permite %2f legítimo en IDs de Knowledge Graph de Google Maps (ej. /data=!16s%2Fg%2F...).
+	if strings.Contains(escapedLower, "%5c") || strings.Contains(escapedLower, "%2e") {
 		return true
 	}
 	for _, seg := range strings.Split(u.Path, "/") {
