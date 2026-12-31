@@ -201,3 +201,58 @@ func TestBusinessUpdateProfile(t *testing.T) {
 		t.Fatalf("expected cleared logo, got %+v", b)
 	}
 }
+
+func TestLocationMapsURLAndEffectiveMapsURL(t *testing.T) {
+	t.Parallel()
+
+	// Solo maps_url sin coordenadas ni dirección no debe perderse como nil (ADR 0011 B4).
+	onlyURL, err := business.NewLocationWithMapsURL(nil, nil, "", "", "https://maps.app.goo.gl/CafeKupo123")
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if onlyURL == nil || onlyURL.MapsURL != "https://maps.app.goo.gl/CafeKupo123" {
+		t.Fatalf("expected non-nil location with maps_url, got %+v", onlyURL)
+	}
+	if onlyURL.EffectiveMapsURL() != "https://maps.app.goo.gl/CafeKupo123" {
+		t.Fatalf("EffectiveMapsURL = %q", onlyURL.EffectiveMapsURL())
+	}
+
+	// Prioriza maps_url sobre coordenadas cuando ambos existen.
+	both, err := business.NewLocationWithMapsURL(floatPtr(20.96737), floatPtr(-89.592586), "Calle 60", "", "https://maps.app.goo.gl/CafeKupo123")
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if both.EffectiveMapsURL() != "https://maps.app.goo.gl/CafeKupo123" {
+		t.Fatalf("expected explicit maps_url priority, got %q", both.EffectiveMapsURL())
+	}
+
+	// Fallback automático a URL por coordenadas si no hay maps_url.
+	coordsOnly, err := business.NewLocationWithMapsURL(floatPtr(20.96737), floatPtr(-89.592586), "Calle 60", "", "")
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	wantFallback := "https://www.google.com/maps/search/?api=1&query=20.967370,-89.592586"
+	if coordsOnly.EffectiveMapsURL() != wantFallback {
+		t.Fatalf("EffectiveMapsURL fallback = %q, want %q", coordsOnly.EffectiveMapsURL(), wantFallback)
+	}
+
+	// Solo dirección sin coordenadas ni maps_url -> EffectiveMapsURL vacío.
+	addrOnly, err := business.NewLocationWithMapsURL(nil, nil, "Calle 60", "", "")
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if addrOnly.EffectiveMapsURL() != "" {
+		t.Fatalf("expected empty EffectiveMapsURL, got %q", addrOnly.EffectiveMapsURL())
+	}
+
+	// nil-safe.
+	var nilLoc *business.Location
+	if nilLoc.EffectiveMapsURL() != "" {
+		t.Fatalf("expected empty EffectiveMapsURL for nil")
+	}
+
+	// URL inválida rechazada.
+	if _, err := business.NewLocationWithMapsURL(nil, nil, "", "", "https://evil.example/maps"); !errors.Is(err, vo.ErrInvalidMapsURL) {
+		t.Fatalf("expected ErrInvalidMapsURL, got %v", err)
+	}
+}
