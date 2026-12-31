@@ -776,3 +776,104 @@ func TestBusinessAssetsHTTP(t *testing.T) {
 		t.Fatalf("unconfigured storage status = %d, want 503, body=%s", noS3Rec.Code, noS3Rec.Body.String())
 	}
 }
+
+type stubMapsResolverHTTP struct {
+	out appbusiness.ResolvedMapsLocation
+	err error
+}
+
+func (s stubMapsResolverHTTP) Resolve(_ context.Context, _ vo.ResolvableMapsURL) (appbusiness.ResolvedMapsLocation, error) {
+	if s.err != nil {
+		return appbusiness.ResolvedMapsLocation{}, s.err
+	}
+	return s.out, nil
+}
+
+func TestResolveBusinessMapsURLAndProfileMapsURL(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	clk := testClock{now: now}
+	jwtMgr, err := security.NewJWTManager("0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatalf("jwt: %v", err)
+	}
+	bizID := "11111111-1111-1111-1111-111111111111"
+	adminID := "33333333-3333-3333-3333-333333333333"
+	adminJWT, err := jwtMgr.SignAccessToken(domainauth.Claims{
+		UserID:     adminID,
+		Role:       domainauth.RoleAdmin,
+		BusinessID: bizID,
+	}, now)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+
+	biz, _ := business.New(bizID, "Café Kupo", "MXN", "America/Merida", now)
+	bizRepo := &memBizProfileRepo{items: map[string]*business.Business{bizID: biz}}
+	profSvc := appbusiness.NewProfileService(bizRepo, nil)
+	coords, _ := vo.NewCoordinates(20.96737, -89.592586)
+	canon, _ := vo.NewMapsURL("https://maps.app.goo.gl/CafeKupo")
+	profSvc.SetMapsURLResolver(stubMapsResolverHTTP{
+		out: appbusiness.ResolvedMapsLocation{
+			Coordinates:      coords,
+			MapsURL:          canon,
+			SuggestedAddress: "Café Kupo Centro",
+		},
+	})
+
+	router := infrahttp.NewRouter(infrahttp.RouterDeps{
+		Env:                "development",
+		Clock:              clk,
+		TokenVerifier:      jwtMgr,
+		StaffStatus:        stubStaffStatusHTTP{},
+		AuthService:        &appauth.Service{},
+		BusinessProfileSvc: profSvc,
+		AllowedOrigins:     []string{"http://localhost:5173"},
+	})
+
+	// 1. Resolve valid short Google Maps URL -> 200 OK.
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/business/location/resolve-maps-url", strings.NewReader(`{"url":"https://maps.app.goo.gl/CafeKupo"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://localhost:5173")
+	req.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resolve status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	var resolvedResp struct {
+		Latitude         float64 `json:"latitude"`
+		Longitude        float64 `json:"longitude"`
+		MapsURL          string  `json:"maps_url"`
+		SuggestedAddress string  `json:"suggested_address"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resolvedResp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resolvedResp.Latitude != 20.96737 || resolvedResp.MapsURL != "https://maps.app.goo.gl/CafeKupo" || resolvedResp.SuggestedAddress != "Café Kupo Centro" {
+		t.Fatalf("unexpected resolve response: %+v", resolvedResp)
+	}
+
+	// 2. Reject non-Google URL -> 422 INVALID_MAPS_URL.
+	badReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/business/location/resolve-maps-url", strings.NewReader(`{"url":"http://169.254.169.254/latest/meta-data"}`))
+	badReq.Header.Set("Content-Type", "application/json")
+	badReq.Header.Set("Origin", "http://localhost:5173")
+	badReq.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	badRec := httptest.NewRecorder()
+	router.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusUnprocessableEntity || !strings.Contains(badRec.Body.String(), "INVALID_MAPS_URL") {
+		t.Fatalf("ssrf status = %d body=%s, want 422 INVALID_MAPS_URL", badRec.Code, badRec.Body.String())
+	}
+
+	// 3. PUT /api/v1/admin/business/profile persists maps_url and returns it.
+	putReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/business/profile", strings.NewReader(`{"latitude":20.96737,"longitude":-89.592586,"address":"Calle 60","maps_url":"https://maps.app.goo.gl/CafeKupo","brand_color":"#0F766E"}`))
+	putReq.Header.Set("Content-Type", "application/json")
+	putReq.Header.Set("Origin", "http://localhost:5173")
+	putReq.AddCookie(&http.Cookie{Name: "kupo_access", Value: adminJWT})
+	putRec := httptest.NewRecorder()
+	router.ServeHTTP(putRec, putReq)
+	if putRec.Code != http.StatusOK || !strings.Contains(putRec.Body.String(), `"maps_url":"https://maps.app.goo.gl/CafeKupo"`) {
+		t.Fatalf("PUT profile status = %d body=%s", putRec.Code, putRec.Body.String())
+	}
+}

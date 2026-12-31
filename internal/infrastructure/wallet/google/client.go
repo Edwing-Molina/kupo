@@ -243,9 +243,9 @@ func (c *Client) SyncLoyaltyObject(ctx context.Context, classID, objectID string
 			"id":          "kupo_portal",
 		})
 	}
-	if snap.Location != nil && snap.Location.Coordinates != nil {
+	if mapsURI := snap.Location.EffectiveMapsURL(); mapsURI != "" {
 		uris = append(uris, map[string]any{
-			"uri":         fmt.Sprintf("https://www.google.com/maps/search/?api=1&query=%.6f,%.6f", snap.Location.Coordinates.Latitude, snap.Location.Coordinates.Longitude),
+			"uri":         mapsURI,
 			"description": "Cómo llegar al local",
 			"id":          "business_maps",
 		})

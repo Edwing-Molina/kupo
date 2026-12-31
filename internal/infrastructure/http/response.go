@@ -96,6 +96,10 @@ func mapError(err error) (status int, code, message string) {
 		return http.StatusServiceUnavailable, "WALLET_PROVIDER_UNAVAILABLE", "wallet provider is not configured"
 	case errors.Is(err, appbusiness.ErrStorageUnavailable):
 		return http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "object storage is not configured"
+	case errors.Is(err, appbusiness.ErrMapsResolverUnavailable):
+		return http.StatusServiceUnavailable, "MAPS_RESOLVER_UNAVAILABLE", "google maps resolver is not configured"
+	case errors.Is(err, appbusiness.ErrMapsResolverUpstream):
+		return http.StatusBadGateway, "MAPS_RESOLVER_UPSTREAM_ERROR", "could not reach google maps to resolve url"
 	case errors.Is(err, appbusiness.ErrImageTooLarge):
 		return http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", err.Error()
 	case errors.Is(err, coupon.ErrCouponCodeAlreadyExists):
@@ -122,6 +126,10 @@ func mapError(err error) (status int, code, message string) {
 		return http.StatusUnprocessableEntity, "CURRENCY_MISMATCH", "order currency does not match coupon currency"
 	case errors.Is(err, coupon.ErrMinOrderNotMet):
 		return http.StatusUnprocessableEntity, "MIN_ORDER_NOT_MET", "minimum order amount not met"
+	case errors.Is(err, vo.ErrInvalidMapsURL):
+		return http.StatusUnprocessableEntity, "INVALID_MAPS_URL", "invalid google maps url"
+	case errors.Is(err, appbusiness.ErrMapsURLUnresolvable):
+		return http.StatusUnprocessableEntity, "MAPS_URL_UNRESOLVABLE", "could not extract coordinates from google maps url"
 	case isValidationError(err):
 		return http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error()
 	default:

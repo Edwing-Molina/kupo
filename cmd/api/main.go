@@ -24,6 +24,7 @@ import (
 	"cupones-app/internal/infrastructure/config"
 	infraemail "cupones-app/internal/infrastructure/email"
 	infrahttp "cupones-app/internal/infrastructure/http"
+	inframaps "cupones-app/internal/infrastructure/maps"
 	"cupones-app/internal/infrastructure/media"
 	"cupones-app/internal/infrastructure/postgres"
 	"cupones-app/internal/infrastructure/security"
@@ -189,6 +190,7 @@ func run(logger *slog.Logger) error {
 	authSvc := appauth.NewService(txMgr, bizRepo, staffRepo, refreshRepo, hasher, clk, idGen)
 	sessionSvc := appauth.NewSessionService(txMgr, staffRepo, custRepo, refreshRepo, hasher, jwtMgr, clk, idGen, security.RefreshTokenTTL)
 	businessProfileSvc := appbusiness.NewProfileService(bizRepo, walletSvc)
+	businessProfileSvc.SetMapsURLResolver(inframaps.NewResolver())
 	if cfg.S3Configured() {
 		s3Client, err := storage.NewS3Client(storage.S3Config{
 			Endpoint:      cfg.S3Endpoint,
