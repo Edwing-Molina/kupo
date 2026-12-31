@@ -1,12 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { resetPassword } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
 import { KupoLogo } from '../components/KupoLogo';
 import { PasswordInput } from '../components/PasswordInput';
 
 export function ResetPasswordPage() {
+  const { session, logout } = useAuth();
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const [token] = useState(() => params.get('token') ?? '');
 
@@ -83,13 +86,24 @@ export function ResetPasswordPage() {
                   </p>
                 </div>
               </div>
-              <Link
-                to="/login"
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
-              >
-                <span>Ir a iniciar sesión</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+              {session ? (
+                <button
+                  type="button"
+                  onClick={() => void logout(() => navigate('/login', { replace: true }))}
+                  className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
+                >
+                  <span>Cerrar sesión actual e iniciar sesión</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <Link
+                  to="/login"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
+                >
+                  <span>Ir a iniciar sesión</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              )}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">

@@ -1,3 +1,5 @@
+import { shouldAutoRefreshPath } from './pwa';
+
 export type Role = 'ADMIN' | 'RECEPTION' | 'CUSTOMER';
 
 export interface AuthSession {
@@ -68,7 +70,7 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
 
   let res = await doFetch();
 
-  if (res.status === 401 && !opts.skipRefresh && !path.startsWith('/api/v1/auth/')) {
+  if (res.status === 401 && !opts.skipRefresh && shouldAutoRefreshPath(path)) {
     const refreshed = await tryRefreshSession();
     if (refreshed) {
       res = await doFetch();

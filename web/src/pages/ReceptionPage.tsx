@@ -14,6 +14,7 @@ import { buildE164Phone, PhoneInput } from '../components/PhoneInput';
 import { CurrencySelect } from '../components/CurrencySelect';
 import { PasswordInput } from '../components/PasswordInput';
 import { QRScanner } from '../components/QRScanner';
+import { InstallShortcutButton } from '../components/InstallShortcutButton';
 
 export function ReceptionPage() {
   const [searchDial, setSearchDial] = useState('+52');
@@ -235,14 +236,17 @@ export function ReceptionPage() {
           <h1 className="text-2xl font-bold text-slate-900">Panel de Recepción</h1>
           <p className="text-sm text-slate-500">Escanea el QR del cliente o búscalo por su celular para sellos y canjes</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowRegister((v) => !v)}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 cursor-pointer"
-        >
-          <UserPlus className="h-4 w-4" />
-          {showRegister ? 'Cerrar alta' : 'Alta rápida cliente'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <InstallShortcutButton variant="compact" />
+          <button
+            type="button"
+            onClick={() => setShowRegister((v) => !v)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 cursor-pointer"
+          >
+            <UserPlus className="h-4 w-4" />
+            {showRegister ? 'Cerrar alta' : 'Alta rápida cliente'}
+          </button>
+        </div>
       </div>
 
       {/* Alta rápida de cliente en mostrador (RF04) */}

@@ -1,12 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { apiRequest, type AuthSession, type Role } from '../lib/api';
+import { apiRequest, type AuthSession } from '../lib/api';
+import { homePathForRole } from '../lib/routing';
+
+export { homePathForRole };
 
 interface AuthContextValue {
   session: AuthSession | null;
   loading: boolean;
+  loggingOut: boolean;
   refreshMe: () => Promise<void>;
   setSession: (s: AuthSession | null) => void;
-  logout: () => Promise<void>;
+  logout: (onCleared?: () => void) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -14,6 +18,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const refreshMe = useCallback(async () => {
     try {
@@ -30,16 +35,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refreshMe();
   }, [refreshMe]);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (onCleared?: () => void) => {
+    setLoggingOut(true);
     try {
-      await apiRequest('/api/v1/auth/logout', { method: 'POST' });
+      await apiRequest('/api/v1/auth/logout', { method: 'POST', skipRefresh: true });
+    } catch {
+      // Aunque el servidor falle o la sesión ya expirara, limpiamos el estado local.
     } finally {
       setSession(null);
+      onCleared?.();
+      setLoggingOut(false);
     }
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, loading, refreshMe, setSession, logout }}>
+    <AuthContext.Provider value={{ session, loading, loggingOut, refreshMe, setSession, logout }}>
       {children}
     </AuthContext.Provider>
   );
@@ -51,15 +61,4 @@ export function useAuth(): AuthContextValue {
     throw new Error('useAuth must be used inside AuthProvider');
   }
   return ctx;
-}
-
-export function homePathForRole(role: Role): string {
-  switch (role) {
-    case 'ADMIN':
-      return '/admin';
-    case 'RECEPTION':
-      return '/reception';
-    case 'CUSTOMER':
-      return '/app';
-  }
 }

@@ -13,12 +13,9 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { homePathForRole, useAuth } from '../context/AuthContext';
 import { KupoLogo } from '../components/KupoLogo';
 
 export function HomePage() {
-  const { session } = useAuth();
-
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Navbar promocional */}
@@ -41,30 +38,18 @@ export function HomePage() {
           </nav>
 
           <div className="flex items-center gap-2.5">
-            {session ? (
-              <Link
-                to={homePathForRole(session.role)}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700"
-              >
-                <span>Ir a mi panel</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="inline-flex min-h-[44px] items-center rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100"
-                >
-                  Iniciar sesión
-                </Link>
-                <Link
-                  to="/register/business"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700"
-                >
-                  <span>Registrar negocio</span>
-                </Link>
-              </>
-            )}
+            <Link
+              to="/login"
+              className="inline-flex min-h-[44px] items-center rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+            >
+              Iniciar sesión
+            </Link>
+            <Link
+              to="/register/business"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700"
+            >
+              <span>Registrar negocio</span>
+            </Link>
           </div>
         </div>
       </header>
