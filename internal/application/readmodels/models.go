@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// StampCardView resume el progreso de sellos de un cliente en un negocio específico.
+// StampCardView resume el progreso de sellos y ubicación visible de un negocio en el portal del cliente (RF11/RF23).
 type StampCardView struct {
 	BusinessID   string
 	BusinessName string
@@ -16,6 +16,8 @@ type StampCardView struct {
 	RewardTitle  string
 	LogoURL      string
 	BrandColor   string
+	Address      string
+	MapsURL      string
 }
 
 // CustomerCouponView representa un cupón personal o público visible para el cliente en RF11.

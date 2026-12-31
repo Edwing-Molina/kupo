@@ -125,8 +125,40 @@ func TestProfileService_UpdateAndGet(t *testing.T) {
 	if updated.BrandColor != "#1E293B" || updated.Location == nil || updated.Location.Coordinates == nil {
 		t.Fatalf("unexpected updated business: %+v", updated)
 	}
-	if notifier.calls != 1 || notifier.bizID != "biz-1" || !notifier.updateClassOnly {
-		t.Fatalf("expected wallet notification with updateClassOnly=true, got %+v", notifier)
+	if notifier.calls != 1 || notifier.bizID != "biz-1" || notifier.updateClassOnly {
+		t.Fatalf("expected wallet notification with updateClassOnly=false when address/maps change, got %+v", notifier)
+	}
+
+	// Updating only brand color without changing address or effective maps URL keeps updateClassOnly=true.
+	if _, err := svc.UpdateProfile(context.Background(), appbusiness.UpdateProfileInput{
+		BusinessID:   "biz-1",
+		Latitude:     ptrF(20.96737),
+		Longitude:    ptrF(-89.592586),
+		Address:      "Calle 60 #123, Mérida",
+		RelevantText: "¡Nuevo texto!",
+		BrandColor:   "#0F766E",
+	}); err != nil {
+		t.Fatalf("update color-only err: %v", err)
+	}
+	if !notifier.updateClassOnly {
+		t.Fatalf("expected updateClassOnly=true when address/maps unchanged, got %+v", notifier)
+	}
+
+	// Setting explicit maps_url triggers LoyaltyObject sync (updateClassOnly=false).
+	withURL, err := svc.UpdateProfile(context.Background(), appbusiness.UpdateProfileInput{
+		BusinessID:   "biz-1",
+		Latitude:     ptrF(20.96737),
+		Longitude:    ptrF(-89.592586),
+		Address:      "Calle 60 #123, Mérida",
+		RelevantText: "¡Nuevo texto!",
+		MapsURL:      "https://maps.app.goo.gl/CafeKupo",
+		BrandColor:   "#0F766E",
+	})
+	if err != nil {
+		t.Fatalf("update maps_url err: %v", err)
+	}
+	if withURL.Location == nil || withURL.Location.MapsURL != "https://maps.app.goo.gl/CafeKupo" || notifier.updateClassOnly {
+		t.Fatalf("expected saved maps_url and updateClassOnly=false, got loc=%+v notifier=%+v", withURL.Location, notifier)
 	}
 
 	// Clear coordinates & reset brand color.
@@ -258,5 +290,59 @@ func TestProfileService_UploadDeduplicateReplaceAndDeleteAssets(t *testing.T) {
 	svcNoStorage := appbusiness.NewProfileService(repo, nil)
 	if _, err := svcNoStorage.DeleteAsset(context.Background(), "biz-1", "logo"); !errors.Is(err, appbusiness.ErrStorageUnavailable) {
 		t.Fatalf("expected ErrStorageUnavailable on DeleteAsset, got %v", err)
+	}
+}
+
+type fakeMapsResolver struct {
+	out appbusiness.ResolvedMapsLocation
+	err error
+}
+
+func (f *fakeMapsResolver) Resolve(_ context.Context, _ vo.ResolvableMapsURL) (appbusiness.ResolvedMapsLocation, error) {
+	if f.err != nil {
+		return appbusiness.ResolvedMapsLocation{}, f.err
+	}
+	return f.out, nil
+}
+
+func TestProfileService_ResolveMapsURL(t *testing.T) {
+	t.Parallel()
+
+	biz, _ := domainbusiness.New("biz-1", "Café Kupo", "MXN", "America/Merida", time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC))
+	repo := &fakeBizRepo{items: map[string]*domainbusiness.Business{"biz-1": biz}}
+	svc := appbusiness.NewProfileService(repo, nil)
+
+	// Invalid URL rejected before resolver check.
+	if _, err := svc.ResolveMapsURL(context.Background(), "https://evil.example/maps"); !errors.Is(err, vo.ErrInvalidMapsURL) {
+		t.Fatalf("expected ErrInvalidMapsURL, got %v", err)
+	}
+
+	// Missing resolver -> ErrMapsResolverUnavailable.
+	if _, err := svc.ResolveMapsURL(context.Background(), "https://maps.app.goo.gl/abc"); !errors.Is(err, appbusiness.ErrMapsResolverUnavailable) {
+		t.Fatalf("expected ErrMapsResolverUnavailable, got %v", err)
+	}
+
+	coords, _ := vo.NewCoordinates(20.96737, -89.592586)
+	canon, _ := vo.NewMapsURL("https://maps.app.goo.gl/abc")
+	svc.SetMapsURLResolver(&fakeMapsResolver{
+		out: appbusiness.ResolvedMapsLocation{
+			Coordinates:      coords,
+			MapsURL:          canon,
+			SuggestedAddress: "Café Kupo Centro",
+		},
+	})
+
+	res, err := svc.ResolveMapsURL(context.Background(), "https://maps.app.goo.gl/abc")
+	if err != nil {
+		t.Fatalf("ResolveMapsURL err: %v", err)
+	}
+	if res.Coordinates.Latitude != 20.96737 || res.MapsURL != canon || res.SuggestedAddress != "Café Kupo Centro" {
+		t.Fatalf("unexpected resolved location: %+v", res)
+	}
+
+	// Propagates ErrMapsURLUnresolvable and ErrMapsResolverUpstream.
+	svc.SetMapsURLResolver(&fakeMapsResolver{err: appbusiness.ErrMapsURLUnresolvable})
+	if _, err := svc.ResolveMapsURL(context.Background(), "https://www.google.com/maps"); !errors.Is(err, appbusiness.ErrMapsURLUnresolvable) {
+		t.Fatalf("expected ErrMapsURLUnresolvable, got %v", err)
 	}
 }
