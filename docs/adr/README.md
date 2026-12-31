@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADRs) — Kupo
 
-Índice de decisiones arquitectónicas derivadas del [ERS IEEE 830 v2.2](../specs/ERS-IEEE830-Kupo.md) y complementadas por los [Diseños de Arquitectura, Diagramas de Flujo y UML v2.0 / v2.1](../architecture/v2-wallet-design-and-uml.md) y el [Diseño v2.2 de Enrutamiento de Sesión y Acceso Directo PWA](../architecture/v2.2-session-pwa-design-and-uml.md).
+Índice de decisiones arquitectónicas derivadas del [ERS IEEE 830 v2.3](../specs/ERS-IEEE830-Kupo.md) y complementadas por los [Diseños de Arquitectura, Diagramas de Flujo y UML v2.0 / v2.1](../architecture/v2-wallet-design-and-uml.md), el [Diseño v2.2 de Enrutamiento de Sesión y Acceso Directo PWA](../architecture/v2.2-session-pwa-design-and-uml.md) y el [Diseño v2.3 de Selector de Ubicación y Resolución Google Maps](../architecture/v2.3-location-maps-design-and-uml.md).
 
 | ADR | Título | Estado |
 | :--- | :--- | :--- |
@@ -14,3 +14,4 @@
 | [0008](./0008-wallet-persistencia-concurrencia-y-despacho-cloud-run.md) | Persistencia Wallet, Concurrencia de Cuotas, Despacho en Cloud Run y Job de Vencimientos | Aceptado |
 | [0009](./0009-personalizacion-wallet-y-storage-s3-r2.md) | Personalización Visual de Pases Wallet y Object Storage S3/R2 Optimizado (Go stdlib puro) | Aceptado |
 | [0010](./0010-redireccion-sesion-y-acceso-directo-pwa.md) | Redirección Automática de Sesión Activa y Acceso Directo PWA (`v2.2`) | Aceptado |
+| [0011](./0011-ubicacion-desacoplada-leaflet-y-resolucion-google-maps.md) | Selector Interactivo de Ubicación Desacoplado (Leaflet/OSM), Resolución Anti-SSRF de Enlaces Google Maps y Dirección en Mis Sellos (`v2.3`) | Aceptado |
