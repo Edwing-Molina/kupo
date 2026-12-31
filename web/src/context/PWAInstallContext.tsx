@@ -88,6 +88,12 @@ export function PWAInstallProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!installedFeedback) return;
+    const timer = window.setTimeout(() => setInstalledFeedback(false), 6000);
+    return () => window.clearTimeout(timer);
+  }, [installedFeedback]);
+
   const triggerNativeInstall = useCallback(async (): Promise<NativeInstallOutcome> => {
     const promptEvent = deferredPrompt ?? getDeferredInstallPrompt();
     if (!promptEvent) {

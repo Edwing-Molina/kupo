@@ -16,7 +16,7 @@ describe('RF21 auto-refresh fail-closed allowlist', () => {
     assert.equal(shouldAutoRefreshPath('/api/v1/reception/stamps'), true);
   });
 
-  it('blocks auto-refresh for all other /api/v1/auth/* endpoints', () => {
+  it('blocks auto-refresh for all other /api/v1/auth/* endpoints, unknown paths and traversal attempts', () => {
     assert.equal(shouldAutoRefreshPath('/api/v1/auth/refresh'), false);
     assert.equal(shouldAutoRefreshPath('/api/v1/auth/logout'), false);
     assert.equal(shouldAutoRefreshPath('/api/v1/auth/login/staff'), false);
@@ -26,6 +26,10 @@ describe('RF21 auto-refresh fail-closed allowlist', () => {
     assert.equal(shouldAutoRefreshPath('/api/v1/auth/forgot-password'), false);
     assert.equal(shouldAutoRefreshPath('/api/v1/auth/reset-password'), false);
     assert.equal(shouldAutoRefreshPath('/api/v1/auth/future-endpoint'), false);
+    assert.equal(shouldAutoRefreshPath('/api/v1/admin/../auth/login/staff'), false);
+    assert.equal(shouldAutoRefreshPath('//evil.example/api/v1/customer/portal'), false);
+    assert.equal(shouldAutoRefreshPath('https://evil.example/api/v1/auth/me'), false);
+    assert.equal(shouldAutoRefreshPath('/api/v2/auth/login'), false);
   });
 });
 
@@ -109,9 +113,11 @@ describe('RF22 PWA platform detection and shortcut helpers', () => {
     assert.equal(isStandaloneDisplayMode({ matchMediaStandalone: false }), false);
   });
 
-  it('builds canonical /login shortcut URL', () => {
+  it('builds canonical /login shortcut URL and rejects non-http(s) origins', () => {
     assert.equal(buildLoginShortcutURL('https://kupo.pages.dev'), 'https://kupo.pages.dev/login');
     assert.equal(buildLoginShortcutURL('https://kupo.pages.dev/'), 'https://kupo.pages.dev/login');
     assert.equal(buildLoginShortcutURL('http://localhost:5173///'), 'http://localhost:5173/login');
+    assert.equal(buildLoginShortcutURL('null'), '/login');
+    assert.equal(buildLoginShortcutURL('javascript:alert(1)'), '/login');
   });
 });

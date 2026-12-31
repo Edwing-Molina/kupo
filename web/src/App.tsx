@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, homePathForRole, useAuth } from './context/AuthContext';
 import { PWAInstallProvider } from './context/PWAInstallContext';
@@ -40,11 +40,18 @@ function GuestOnly({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function ResetPasswordGate({ children }: { children: ReactNode }) {
+function ResetPasswordGate() {
   const { session, loading, loggingOut } = useAuth();
   const location = useLocation();
-  // Latchear al montar: ResetPasswordPage limpia ?token= vía history.replaceState (ADR 0006/0010).
+  // Latchear token al montar y limpiar ?token= inmediatamente del historial sin esperar /auth/me (ADR 0006/0010).
+  const [initialToken] = useState(() => new URLSearchParams(location.search).get('token')?.trim() ?? '');
   const [hadInitialToken] = useState(() => hasNonEmptyResetToken(location.search));
+
+  useEffect(() => {
+    if (window.location.search.includes('token=')) {
+      window.history.replaceState({}, '', '/reset-password');
+    }
+  }, []);
 
   if (loading || loggingOut) {
     return <FullscreenLoader />;
@@ -53,7 +60,7 @@ function ResetPasswordGate({ children }: { children: ReactNode }) {
   if (target) {
     return <Navigate to={target} replace />;
   }
-  return <>{children}</>;
+  return <ResetPasswordPage initialToken={initialToken} />;
 }
 
 function RequireRole({ allowed, children }: { allowed: Role[]; children: ReactNode }) {
@@ -113,14 +120,7 @@ export function App() {
                 </GuestOnly>
               }
             />
-            <Route
-              path="/reset-password"
-              element={
-                <ResetPasswordGate>
-                  <ResetPasswordPage />
-                </ResetPasswordGate>
-              }
-            />
+            <Route path="/reset-password" element={<ResetPasswordGate />} />
             <Route
               path="/register/business"
               element={

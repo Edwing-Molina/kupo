@@ -12,16 +12,29 @@ export interface BeforeInstallPromptEvent extends Event {
 }
 
 /**
- * RF21 (ADR 0010 — allowlist fail-closed):
- * Permite auto-refresh ante 401 únicamente para /api/v1/auth/me y rutas fuera de
- * /api/v1/auth/* (protegiendo login, register, refresh, logout, forgot/reset y futuros endpoints auth).
+ * RF21 (ADR 0010 — allowlist estricta normalizada, fail-closed):
+ * Permite auto-refresh ante 401 únicamente para /api/v1/auth/me y rutas de recursos
+ * protegidos (/api/v1/admin/*, /api/v1/reception/*, /api/v1/customer/*).
  */
 export function shouldAutoRefreshPath(path: string): boolean {
-  const cleanPath = path.split('?')[0];
-  if (cleanPath === '/api/v1/auth/me') {
-    return true;
+  if (!path.startsWith('/') || path.startsWith('//')) {
+    return false;
   }
-  return !cleanPath.startsWith('/api/v1/auth/');
+  try {
+    const parsed = new URL(path, 'https://kupo.invalid');
+    if (parsed.origin !== 'https://kupo.invalid') {
+      return false;
+    }
+    const p = parsed.pathname;
+    return (
+      p === '/api/v1/auth/me' ||
+      p.startsWith('/api/v1/admin/') ||
+      p.startsWith('/api/v1/reception/') ||
+      p.startsWith('/api/v1/customer/')
+    );
+  } catch {
+    return false;
+  }
 }
 
 export interface PlatformProbe {
@@ -67,10 +80,17 @@ export function isStandaloneDisplayMode({ matchMediaStandalone, navigatorStandal
   return Boolean(matchMediaStandalone || navigatorStandalone);
 }
 
-/** Construye la URL canónica de acceso directo hacia /login. */
+/** Construye la URL canónica de acceso directo hacia /login validando esquema http(s). */
 export function buildLoginShortcutURL(origin: string): string {
-  const cleanOrigin = origin.replace(/\/+$/, '');
-  return `${cleanOrigin}/login`;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '/login';
+    }
+    return `${parsed.origin}/login`;
+  } catch {
+    return '/login';
+  }
 }
 
 // --- Captura temprana a nivel de módulo para no perder beforeinstallprompt ---

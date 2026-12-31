@@ -196,7 +196,7 @@ export function InstallShortcutButton({ variant = 'compact', className = '' }: I
           type="button"
           disabled={installing}
           onClick={() => void handleAction()}
-          className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2 text-sm font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-60 cursor-pointer ${className}`}
+          className={`inline-flex min-h-[48px] sm:min-h-[44px] items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2 text-sm font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-60 cursor-pointer ${className}`}
         >
           <Smartphone className="h-4 w-4 shrink-0" />
           <span>{installing ? 'Instalando...' : canPromptNative ? 'Instalar app' : 'Acceso directo'}</span>
@@ -229,7 +229,7 @@ export function InstallShortcutButton({ variant = 'compact', className = '' }: I
                 type="button"
                 onClick={() => setModalOpen(false)}
                 aria-label="Cerrar instrucciones"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 cursor-pointer"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>

@@ -11,6 +11,7 @@ interface AuthContextValue {
   refreshMe: () => Promise<void>;
   setSession: (s: AuthSession | null) => void;
   logout: (onCleared?: () => void) => Promise<void>;
+  clearSessionSilently: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -48,8 +49,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const clearSessionSilently = useCallback(async () => {
+    try {
+      await apiRequest('/api/v1/auth/logout', { method: 'POST', skipRefresh: true });
+    } catch {
+      // Si la sesión ya expiró o falló la red, igualmente limpiamos el estado local.
+    } finally {
+      setSession(null);
+    }
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ session, loading, loggingOut, refreshMe, setSession, logout }}>
+    <AuthContext.Provider
+      value={{ session, loading, loggingOut, refreshMe, setSession, logout, clearSessionSilently }}
+    >
       {children}
     </AuthContext.Provider>
   );
