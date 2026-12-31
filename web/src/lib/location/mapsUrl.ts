@@ -1,23 +1,39 @@
 import type { LocationCoordinates } from './types.ts';
 
 const MAX_DISPLAY_MAPS_URL_LEN = 500;
+const RE_FORBIDDEN_URL_CHARS = /[\u0000-\u001F\u007F\s\u202A-\u202E\u2066-\u2069]/;
 const RE_DATA_PIN_COORDS = /!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/;
 const RE_AT_COORDS = /@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/;
 const RE_SEARCH_COORDS = /\/maps\/search\/(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/;
 const RE_PLAIN_COORDS = /^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$/;
 
+// Lista cerrada de TLDs oficiales de Google Maps (paridad exacta con internal/domain/vo/maps_url.go, RNF15).
+const ALLOWED_GOOGLE_TLDS = new Set([
+  'com', 'es', 'mx', 'com.mx', 'co.uk',
+  'com.ar', 'com.br', 'com.co', 'com.pe', 'cl',
+  'com.ec', 'com.uy', 'com.py', 'com.bo', 'com.gt',
+  'com.sv', 'com.hn', 'com.ni', 'com.pa', 'com.do',
+  'com.pr', 'co.cr', 'co.ve', 'ca', 'fr', 'de',
+  'it', 'pt', 'nl', 'be', 'ch', 'at', 'ie',
+  'pl', 'se', 'no', 'dk', 'fi', 'com.au',
+  'co.nz', 'co.jp', 'co.kr', 'co.in', 'com.sg',
+  'com.hk', 'com.tw', 'com.ph', 'com.my', 'co.id',
+  'co.th', 'com.vn', 'com.tr', 'co.za', 'co.il',
+  'com.eg', 'com.sa', 'ae', 'com.ua', 'ro', 'cz',
+  'hu', 'gr', 'bg', 'hr', 'sk', 'si', 'lt',
+  'lv', 'ee', 'is', 'lu', 'com.jm', 'com.cu',
+]);
+
 function isValidGoogleTLD(tld: string): boolean {
-  const parts = tld.split('.');
-  if (parts.length < 1 || parts.length > 2) return false;
-  return parts.every((p) => /^[a-z]{2,3}$/.test(p));
+  return ALLOWED_GOOGLE_TLDS.has(tld);
 }
 
 function isAllowedGoogleMapsHostAndPath(host: string, pathname: string): boolean {
   if (host === 'maps.app.goo.gl') {
-    return pathname.length > 1 && pathname.startsWith('/');
+    return pathname.startsWith('/') && pathname.replace(/^\/+|\/+$/g, '').length > 0;
   }
   if (host === 'goo.gl') {
-    return pathname.startsWith('/maps/') && pathname.length > '/maps/'.length;
+    return pathname.startsWith('/maps/') && pathname.slice('/maps/'.length).replace(/^\/+|\/+$/g, '').length > 0;
   }
   if (host.startsWith('maps.google.') && isValidGoogleTLD(host.slice('maps.google.'.length))) {
     return pathname === '' || pathname === '/' || pathname === '/maps' || pathname.startsWith('/maps/');
@@ -37,7 +53,9 @@ export function isSafeGoogleMapsURL(raw?: string | null): raw is string {
   if (!raw) return false;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > MAX_DISPLAY_MAPS_URL_LEN) return false;
-  if (trimmed.includes('\\')) return false;
+  if (trimmed.includes('\\') || RE_FORBIDDEN_URL_CHARS.test(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('%2f') || lower.includes('%5c') || lower.includes('%2e')) return false;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return false;

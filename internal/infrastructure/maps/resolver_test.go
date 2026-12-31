@@ -149,7 +149,7 @@ func TestResolver_ShortURLRedirectAndConsentUnwrap(t *testing.T) {
 			timeout: time.Second,
 			client: &http.Client{
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-				Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 					calls++
 					rec := httptest.NewRecorder()
 					rec.Header().Set("Location", "https://www.google.com/maps/place/Cafe+Kupo/@20.967370,-89.592586,17z/data=!3m1!4b1!8m2!3d20.968100!4d-89.593200")

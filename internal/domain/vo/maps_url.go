@@ -15,8 +15,27 @@ const (
 	MaxResolvableMapsURLRunes = 2048
 )
 
-// ErrInvalidMapsURL indica una URL de Google Maps fuera de la allowlist oficial o con formato inseguro.
-var ErrInvalidMapsURL = errors.New("invalid google maps url")
+var (
+	// ErrInvalidMapsURL indica una URL de Google Maps fuera de la allowlist oficial o con formato inseguro.
+	ErrInvalidMapsURL = errors.New("invalid google maps url")
+
+	// allowedGoogleTLDs lista explícitamente los TLDs oficiales de Google Maps (basado en google.com/supported_domains, RNF15).
+	allowedGoogleTLDs = map[string]struct{}{
+		"com": {}, "es": {}, "mx": {}, "com.mx": {}, "co.uk": {},
+		"com.ar": {}, "com.br": {}, "com.co": {}, "com.pe": {}, "cl": {},
+		"com.ec": {}, "com.uy": {}, "com.py": {}, "com.bo": {}, "com.gt": {},
+		"com.sv": {}, "com.hn": {}, "com.ni": {}, "com.pa": {}, "com.do": {},
+		"com.pr": {}, "co.cr": {}, "co.ve": {}, "ca": {}, "fr": {}, "de": {},
+		"it": {}, "pt": {}, "nl": {}, "be": {}, "ch": {}, "at": {}, "ie": {},
+		"pl": {}, "se": {}, "no": {}, "dk": {}, "fi": {}, "com.au": {},
+		"co.nz": {}, "co.jp": {}, "co.kr": {}, "co.in": {}, "com.sg": {},
+		"com.hk": {}, "com.tw": {}, "com.ph": {}, "com.my": {}, "co.id": {},
+		"co.th": {}, "com.vn": {}, "com.tr": {}, "co.za": {}, "co.il": {},
+		"com.eg": {}, "com.sa": {}, "ae": {}, "com.ua": {}, "ro": {}, "cz": {},
+		"hu": {}, "gr": {}, "bg": {}, "hr": {}, "sk": {}, "si": {}, "lt": {},
+		"lv": {}, "ee": {}, "is": {}, "lu": {}, "com.jm": {}, "com.cu": {},
+	}
+)
 
 // MapsURL representa un enlace canónico oficial de Google Maps persistible (<= 500 runes).
 type MapsURL string
@@ -85,6 +104,9 @@ func parseAndValidateGoogleMapsURL(trimmed string, maxRunes int) (string, error)
 	if host == "" || strings.HasSuffix(host, ".") {
 		return "", ErrInvalidMapsURL
 	}
+	if hasUnsafePathSegments(u) {
+		return "", ErrInvalidMapsURL
+	}
 	if !isAllowedGoogleMapsHostAndPath(host, u.Path) {
 		return "", ErrInvalidMapsURL
 	}
@@ -99,12 +121,25 @@ func parseAndValidateGoogleMapsURL(trimmed string, maxRunes int) (string, error)
 	return normalized, nil
 }
 
+func hasUnsafePathSegments(u *url.URL) bool {
+	escapedLower := strings.ToLower(u.EscapedPath())
+	if strings.Contains(escapedLower, "%2f") || strings.Contains(escapedLower, "%5c") || strings.Contains(escapedLower, "%2e") {
+		return true
+	}
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
 func isAllowedGoogleMapsHostAndPath(host, path string) bool {
 	if host == "maps.app.goo.gl" {
-		return len(path) > 1 && strings.HasPrefix(path, "/")
+		return strings.HasPrefix(path, "/") && strings.Trim(path, "/") != ""
 	}
 	if host == "goo.gl" {
-		return strings.HasPrefix(path, "/maps/") && len(path) > len("/maps/")
+		return strings.HasPrefix(path, "/maps/") && strings.Trim(strings.TrimPrefix(path, "/maps/"), "/") != ""
 	}
 	if isGoogleMapsSubdomainHost(host) {
 		return path == "" || path == "/" || path == "/maps" || strings.HasPrefix(path, "/maps/")
@@ -115,7 +150,7 @@ func isAllowedGoogleMapsHostAndPath(host, path string) bool {
 	return false
 }
 
-// isGoogleMapsSubdomainHost acepta maps.google.<tld> (ej. maps.google.com, maps.google.com.mx, maps.google.es).
+// isGoogleMapsSubdomainHost acepta maps.google.<tld> dentro de la allowlist oficial.
 func isGoogleMapsSubdomainHost(host string) bool {
 	if !strings.HasPrefix(host, "maps.google.") {
 		return false
@@ -123,7 +158,7 @@ func isGoogleMapsSubdomainHost(host string) bool {
 	return isValidGoogleTLD(strings.TrimPrefix(host, "maps.google."))
 }
 
-// isGoogleApexOrWWWHost acepta google.<tld> o www.google.<tld>.
+// isGoogleApexOrWWWHost acepta google.<tld> o www.google.<tld> dentro de la allowlist oficial.
 func isGoogleApexOrWWWHost(host string) bool {
 	rest := strings.TrimPrefix(host, "www.")
 	if !strings.HasPrefix(rest, "google.") {
@@ -132,23 +167,10 @@ func isGoogleApexOrWWWHost(host string) bool {
 	return isValidGoogleTLD(strings.TrimPrefix(rest, "google."))
 }
 
-// isValidGoogleTLD valida 1 o 2 etiquetas TLD ASCII [a-z]{2,3} (ej. "com", "es", "com.mx", "co.uk").
+// isValidGoogleTLD verifica contra la lista cerrada de TLDs oficiales de Google Maps (RNF15).
 func isValidGoogleTLD(tld string) bool {
-	parts := strings.Split(tld, ".")
-	if len(parts) < 1 || len(parts) > 2 {
-		return false
-	}
-	for _, p := range parts {
-		if len(p) < 2 || len(p) > 3 {
-			return false
-		}
-		for i := 0; i < len(p); i++ {
-			if p[i] < 'a' || p[i] > 'z' {
-				return false
-			}
-		}
-	}
-	return true
+	_, ok := allowedGoogleTLDs[tld]
+	return ok
 }
 
 func isShortMapsURLString(raw string) bool {

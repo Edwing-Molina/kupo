@@ -1,3 +1,4 @@
+import { isValidCoordinates } from './mapsUrl';
 import type { LocationSearchProvider, LocationSuggestion } from './types';
 
 interface NominatimItem {
@@ -83,12 +84,13 @@ export class OsmNominatimProvider implements LocationSearchProvider {
       for (const item of items) {
         const lat = Number.parseFloat(item.lat);
         const lng = Number.parseFloat(item.lon);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        if (!isValidCoordinates(lat, lng)) continue;
+        const cleanLabel = truncateAddress(item.display_name, 300);
         const shortAddress = truncateAddress(item.display_name, 200);
         if (!shortAddress) continue;
         out.push({
           id: String(item.place_id),
-          label: item.display_name,
+          label: cleanLabel || shortAddress,
           shortAddress,
           lat,
           lng,

@@ -25,6 +25,14 @@ describe('RF23 / RNF15 frontend Google Maps URL safety and parsing', () => {
     assert.equal(isSafeGoogleMapsURL('https://www.google.com:8443/maps'), false);
     assert.equal(isSafeGoogleMapsURL('https://www.google.com./maps'), false);
     assert.equal(isSafeGoogleMapsURL('https://www.google.com/maps\\@evil.com'), false);
+    assert.equal(isSafeGoogleMapsURL('https://google.atk.xyz/maps/place/Cafe'), false);
+    assert.equal(isSafeGoogleMapsURL('https://www.google.pwn.io/maps/place/Cafe'), false);
+    assert.equal(isSafeGoogleMapsURL('https://maps.google.abc.org/'), false);
+    assert.equal(isSafeGoogleMapsURL('https://google.icu/maps'), false);
+    assert.equal(isSafeGoogleMapsURL('https://www.google.com/maps/../url?q=https://evil.example'), false);
+    assert.equal(isSafeGoogleMapsURL('https://www.google.com/maps/%2e%2e/url'), false);
+    assert.equal(isSafeGoogleMapsURL('https://maps.app.goo.gl/abc\n123'), false);
+    assert.equal(isSafeGoogleMapsURL('https://maps.app.goo.gl/abc\u202E123'), false);
     assert.equal(isSafeGoogleMapsURL(''), false);
     assert.equal(isSafeGoogleMapsURL(null), false);
   });

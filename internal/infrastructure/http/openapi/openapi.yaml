@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Kupo API
-  version: 2.1.0
+  version: 2.3.0
   description: >-
     API REST multi-negocio para programas de lealtad por sellos/visitas y cupones de descuento o recompensa.
     La autenticación utiliza cookies `HttpOnly` (`kupo_access` y `kupo_refresh`).

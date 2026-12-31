@@ -89,6 +89,46 @@ func TestNewMapsURL(t *testing.T) {
 			wantErr: vo.ErrInvalidMapsURL,
 		},
 		{
+			name:    "rejects attacker 2-3 char domain bypass google.atk.xyz",
+			raw:     "https://google.atk.xyz/maps/place/Cafe",
+			wantErr: vo.ErrInvalidMapsURL,
+		},
+		{
+			name:    "rejects attacker www.google.pwn.io bypass",
+			raw:     "https://www.google.pwn.io/maps/place/Cafe",
+			wantErr: vo.ErrInvalidMapsURL,
+		},
+		{
+			name:    "rejects attacker maps.google.abc.org bypass",
+			raw:     "https://maps.google.abc.org/",
+			wantErr: vo.ErrInvalidMapsURL,
+		},
+		{
+			name:    "rejects non-official gTLD google.icu",
+			raw:     "https://google.icu/maps",
+			wantErr: vo.ErrInvalidMapsURL,
+		},
+		{
+			name:    "rejects path traversal /maps/../url open-redirect bypass",
+			raw:     "https://www.google.com/maps/../url?q=https://evil.example",
+			wantErr: vo.ErrInvalidMapsURL,
+		},
+		{
+			name:    "rejects percent-encoded path traversal /maps/%2e%2e/url",
+			raw:     "https://www.google.com/maps/%2e%2e/url?q=https://evil.example",
+			wantErr: vo.ErrInvalidMapsURL,
+		},
+		{
+			name:    "rejects goo.gl/maps/.. traversal",
+			raw:     "https://goo.gl/maps/../abc123",
+			wantErr: vo.ErrInvalidMapsURL,
+		},
+		{
+			name:    "rejects maps.app.goo.gl/.. traversal",
+			raw:     "https://maps.app.goo.gl/..",
+			wantErr: vo.ErrInvalidMapsURL,
+		},
+		{
 			name:    "rejects metadata IP",
 			raw:     "https://169.254.169.254/maps",
 			wantErr: vo.ErrInvalidMapsURL,

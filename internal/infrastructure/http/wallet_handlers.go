@@ -112,6 +112,13 @@ func (h *apiHandler) handleResolveBusinessMapsURL(w http.ResponseWriter, r *http
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, errorEnvelope{
+				Error: errorBody{Code: "PAYLOAD_TOO_LARGE", Message: "request body exceeds maximum allowed size"},
+			})
+			return
+		}
 		writeError(w, h.logger, errBadRequest)
 		return
 	}

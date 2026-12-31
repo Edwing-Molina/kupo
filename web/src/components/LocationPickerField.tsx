@@ -39,6 +39,7 @@ export function LocationPickerField({
   const [searching, setSearching] = useState(false);
   const [searchEmpty, setSearchEmpty] = useState(false);
   const [reversing, setReversing] = useState(false);
+  const [reverseNote, setReverseNote] = useState<string | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
 
   // Sincronizar el campo de enlace cuando el perfil se carga desde el servidor.
@@ -157,11 +158,14 @@ export function LocationPickerField({
   const handleReverseGeocode = async () => {
     if (!parsedCoords) return;
     setReversing(true);
+    setReverseNote(null);
     try {
       const provider = getLocationSearchProvider();
       const suggested = await provider.reverseGeocode(parsedCoords.lat, parsedCoords.lng);
       if (suggested) {
         onChangeAddress(suggested);
+      } else {
+        setReverseNote('No pudimos sugerir una dirección automática para ese punto; escríbela manualmente abajo.');
       }
     } finally {
       setReversing(false);
@@ -200,7 +204,6 @@ export function LocationPickerField({
 
         {suggestions.length > 0 && (
           <ul
-            role="listbox"
             aria-label="Sugerencias de ubicación"
             className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
           >
@@ -263,6 +266,11 @@ export function LocationPickerField({
             </button>
           )}
         </div>
+        {reverseNote && (
+          <p role="status" className="text-xs text-slate-500">
+            {reverseNote}
+          </p>
+        )}
       </div>
 
       {/* 2. Enlace oficial de Google Maps (opcional) */}
@@ -284,9 +292,12 @@ export function LocationPickerField({
             onChange={(e) => {
               const v = e.target.value;
               setMapsInput(v);
-              if (v.trim() === '') {
+              const trimmed = v.trim();
+              if (trimmed === '') {
                 onChangeMapsURL('');
                 setResolveFeedback(null);
+              } else if (isSafeGoogleMapsURL(trimmed)) {
+                onChangeMapsURL(trimmed);
               }
             }}
             placeholder="https://maps.app.goo.gl/..."
@@ -302,6 +313,12 @@ export function LocationPickerField({
             <span>{resolving ? 'Extrayendo...' : 'Extraer ubicación'}</span>
           </button>
         </div>
+
+        {mapsInput.trim() !== '' && mapsInput.trim() !== mapsURL.trim() && !resolving && (
+          <p className="text-xs text-amber-700">
+            Pulsa &ldquo;Extraer ubicación&rdquo; para leer las coordenadas del enlace antes de guardar.
+          </p>
+        )}
 
         {resolveFeedback && (
           <p

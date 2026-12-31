@@ -55,15 +55,19 @@ var (
 		netip.MustParsePrefix("2001:db8::/32"),   // Documentation IPv6
 		netip.MustParsePrefix("fc00::/7"),        // Unique Local Address
 		netip.MustParsePrefix("fe80::/10"),       // Link-Local IPv6
+		netip.MustParsePrefix("fec0::/10"),       // Site-Local IPv6 (deprecado)
 		netip.MustParsePrefix("169.254.0.0/16"),  // Link-Local / Cloud Metadata
+		netip.MustParsePrefix("192.88.99.0/24"),  // 6to4 Relay Anycast
+		netip.MustParsePrefix("2001::/32"),       // Teredo
+		netip.MustParsePrefix("2002::/16"),       // 6to4
+		netip.MustParsePrefix("::ffff:0:0:0/96"), // SIIT IPv4-translated
 	}
 )
 
 // Resolver extrae coordenadas WGS 84 y URL canónica desde enlaces oficiales de Google Maps.
 type Resolver struct {
-	client           *http.Client
-	timeout          time.Duration
-	skipURLAllowlist bool // solo true en tests unitarios con httptest local
+	client  *http.Client
+	timeout time.Duration
 }
 
 // NewResolver construye un resolver HTTP con protección anti-SSRF en profundidad (RNF15).
@@ -155,13 +159,11 @@ func (r *Resolver) Resolve(ctx context.Context, raw vo.ResolvableMapsURL) (appbu
 				nextURL = unwrapped
 			}
 
-			if !r.skipURLAllowlist {
-				validated, err := vo.NewResolvableMapsURL(nextURL)
-				if err != nil {
-					return appbusiness.ResolvedMapsLocation{}, vo.ErrInvalidMapsURL
-				}
-				nextURL = validated.String()
+			validated, err := vo.NewResolvableMapsURL(nextURL)
+			if err != nil {
+				return appbusiness.ResolvedMapsLocation{}, vo.ErrInvalidMapsURL
 			}
+			nextURL = validated.String()
 
 			// Cortocircuitar inmediatamente si el destino ya trae coordenadas (ADR 0011 B2).
 			if coords, ok := extractCoordsFromURL(nextURL); ok {
@@ -228,7 +230,7 @@ func safeDialContext(ctx context.Context, dialer *net.Dialer, network, addr stri
 
 	var validIPs []net.IP
 	for _, ipAddr := range ips {
-		if !isPublicGlobalIP(ipAddr.IP) {
+		if ipAddr.Zone != "" || !isPublicGlobalIP(ipAddr.IP) {
 			return nil, errBlockedSSRF
 		}
 		validIPs = append(validIPs, ipAddr.IP)
@@ -256,6 +258,7 @@ func isPublicGlobalIP(ip net.IP) bool {
 	}
 	addr = addr.Unmap()
 	if !addr.IsValid() ||
+		!addr.IsGlobalUnicast() ||
 		addr.IsLoopback() ||
 		addr.IsPrivate() ||
 		addr.IsLinkLocalUnicast() ||
