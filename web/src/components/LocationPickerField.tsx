@@ -357,13 +357,25 @@ export function LocationPickerField({
         {/* MODO 2: Pegar enlace de Google Maps */}
         {mode === 'link' && (
           <div role="tabpanel" className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-            <div>
-              <label htmlFor="adm-biz-maps-url" className="block text-sm font-semibold text-slate-800">
-                Pega el enlace de Google Maps de tu negocio
-              </label>
-              <p className="mt-0.5 text-xs text-slate-600">
-                En Google Maps busca tu local, toca <strong>Compartir</strong> y pega aquí el enlace. Así tus clientes abrirán directo tu ficha con fotos y reseñas.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="adm-biz-maps-url" className="block text-sm font-semibold text-slate-800">
+                  Pega el enlace de Google Maps de tu negocio
+                </label>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Abre Google Maps, busca tu local, toca <strong>Compartir → Copiar vínculo</strong> y pégalo aquí.
+                </p>
+              </div>
+              <a
+                href={previewMapsURL && isSafeGoogleMapsURL(previewMapsURL) ? previewMapsURL : 'https://www.google.com/maps'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                <span>Abrir Google Maps</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row">
