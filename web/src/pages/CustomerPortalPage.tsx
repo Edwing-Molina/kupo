@@ -10,6 +10,7 @@ import {
 } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal } from '../lib/money';
+import { InstallShortcutButton } from '../components/InstallShortcutButton';
 
 type CustomerSection = 'home' | 'stamps' | 'history';
 
@@ -187,6 +188,9 @@ export function CustomerPortalPage() {
                 </p>
               </div>
             </section>
+
+            {/* RF22: Acceso directo / instalación PWA */}
+            <InstallShortcutButton variant="card" />
 
             {/* Cupones nuevos y activos */}
             <section className="space-y-3">

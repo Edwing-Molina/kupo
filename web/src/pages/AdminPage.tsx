@@ -14,6 +14,7 @@ import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/money';
 import { CurrencySelect } from '../components/CurrencySelect';
 import { PasswordInput } from '../components/PasswordInput';
+import { InstallShortcutButton } from '../components/InstallShortcutButton';
 
 type Tab = 'summary' | 'loyalty' | 'coupons' | 'staff' | 'wallet';
 
@@ -375,9 +376,12 @@ export function AdminPage() {
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Panel de Administrador</h1>
-        <p className="text-sm text-slate-500">Gestiona tu programa de sellos, cupones, equipo de recepción y métricas</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Panel de Administrador</h1>
+          <p className="text-sm text-slate-500">Gestiona tu programa de sellos, cupones, equipo de recepción y métricas</p>
+        </div>
+        <InstallShortcutButton variant="compact" />
       </div>
 
       {/* Tabs */}

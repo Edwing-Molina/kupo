@@ -11,8 +11,7 @@ export function Navbar() {
   if (!session) return null;
 
   const handleLogout = async () => {
-    await logout();
-    navigate('/');
+    await logout(() => navigate('/', { replace: true }));
   };
 
   const roleLabels = {

@@ -8,6 +8,7 @@
 | 18/12/2026 | v1.2 | Edwing Molina | Edwing Molina | Incorporación de recuperación de contraseña por correo electrónico / SMTP (`RF13`). |
 | 28/12/2026 | v2.0 | Edwing Molina | Equipo de Agentes (`architect`, `security-auditor`) | Integración nativa de **Apple Wallet (`.pkpass`, PassKit Web Service, APNs)** y **Google Wallet (Google Wallet API, *skinny* Save JWT)** para Tarjeta de Sellos por negocio con cupones activos en el reverso, ubicación principal del local para geofencing nativo, notificaciones push nativas (`RF14`–`RF19`, `RNF11`–`RNF12`) y endurecimiento criptográfico/operativo tras V&V de Fase 1. |
 | 28/12/2026 | v2.1 | Edwing Molina | Equipo de Agentes (`architect`, `security-auditor`, `verifier`) | Personalización visual de pases Wallet y portal web (**logo propio**, **hero banner**, **`secondaryLoyaltyPoints`** de cupones al frente y **`linksModuleData`**), más almacenamiento optimizado **S3/Cloudflare R2** con redimensionado/compresión automática, eliminación EXIF, claves inmutables SHA-256 y `Cache-Control: immutable` (`RF20`, ampliación `RF11`/`RF14`/`RF16`, `RNF13`). |
+| 30/12/2026 | v2.2 | Edwing Molina | Equipo de Agentes (`architect`, `security-auditor`, `verifier`) | Redirección automática de usuarios con sesión activa fuera de la app hacia su panel correspondiente con continuidad de refresco de sesión (`RF21`), y botón de **acceso directo / instalación PWA** hacia `/login` en el home de cada rol (`RF22`, `RNF14`, Apéndice `C8`–`C9`). |
 
 ---
 
@@ -21,7 +22,7 @@ Este documento está dirigido al equipo de desarrollo (arquitectura, backend, fr
 ### 1.2 Alcance
 El producto de software a desarrollar se denomina **Kupo**.
 
-**Qué hará el sistema (hasta v2.1):**
+**Qué hará el sistema (hasta v2.2):**
 - Permitirá que múltiples negocios físicos se registren y operen de forma independiente dentro de la misma plataforma (arquitectura multi-negocio / multi-tenant).
 - Permitirá a cada **Administrador** configurar su programa de lealtad por sellos/visitas, la ubicación física principal, color de marca e **imágenes optimizadas de marca (logo y banner hero)** alojadas en Object Storage S3/Cloudflare R2 con caché inmutable, gestionar cuentas de **Recepción**, crear cupones flexibles (porcentaje, monto fijo o recompensa personalizada), revocar cupones y consultar el resumen de actividad de su negocio.
 - Permitirá al personal de **Recepción** registrar clientes en mostrador, identificarlos mediante **código QR** (desde el portal web o desde Apple/Google Wallet) o **número de teléfono**, otorgar sellos por visita y confirmar la redención de cupones de forma atómica e idempotente.
@@ -31,8 +32,12 @@ El producto de software a desarrollar se denomina **Kupo**.
   - Notificaciones automáticas en pantalla de bloqueo por **proximidad al local** (geofencing nativo de iOS y Android) cuando el negocio tenga configurada su ubicación principal.
   - Actualización automática y notificación push al recibir sellos, ganar una recompensa o cambiar el estado de cupones.
   - Notificación push nativa cuando el cliente tenga **cupones próximos a vencer** (ventana por defecto de 24 horas antes del vencimiento, configurable por variable de entorno).
+- Garantizará **continuidad de sesión y experiencia tipo app instalada (PWA)**:
+  - Redirigirá automáticamente a cualquier usuario autenticado que navegue a rutas de invitado (`/`, `/login`, registro, recuperación sin token o rutas inexistentes `*`) hacia el panel correspondiente a su rol (`/app`, `/reception` o `/admin`), renovando de forma transparente el `access_token` expirado cuando el `refresh_token` siga vigente (`RF21`).
+  - Ofrecerá un botón de **acceso directo / instalación PWA** en el home de cada rol (Cliente, Recepción y Administrador) apuntando a `/login` en modo `standalone`, con diálogo nativo en navegadores compatibles (Chromium) y guía paso a paso + copiado de enlace en iOS Safari y otros navegadores (`RF22`).
 
-**Qué NO hará el sistema en esta versión (Fuera de alcance v2.1):**
+**Qué NO hará el sistema en esta versión (Fuera de alcance v2.2):**
+- Operación completamente *offline* (lectura/cola de redenciones o sellos sin conexión a Internet) ni notificaciones Web Push en navegador (las notificaciones push operan vía Apple/Google Wallet).
 - Embebido remoto de imágenes S3/R2 dentro del ZIP `.pkpass` de Apple Wallet (en `v2.1` el logo/hero en Object Storage personaliza Google Wallet `RF16` y el portal web `RF11`; Apple `.pkpass` continúa usando los recursos generados en memoria por `brand_color`).
 - Generación de pases individuales separados por cada cupón (en v2.0 los cupones activos del negocio se muestran integrados en el reverso/detalles de la Tarjeta de Sellos del negocio).
 - Configuración de múltiples sucursales/ubicaciones simultáneas por negocio (en v2.0 se soporta una ubicación principal por negocio).
@@ -73,6 +78,10 @@ El producto de software a desarrollar se denomina **Kupo**.
 | **WGS 84** | Sistema geodésico mundial estándar para representar coordenadas geográficas (`latitude` ∈ `[-90, 90]`, `longitude` ∈ `[-180, 180]`). |
 | **Pase Wallet Activo** | En Apple Wallet: pase emitido que cuenta con al menos 1 registro de dispositivo (`pushToken`) activo en PassKit. En Google Wallet: `LoyaltyObject` emitido y registrado en `wallet_passes`. |
 | **Object Storage S3 / R2** | Almacenamiento de objetos compatible con API S3 (Signature Version 4), orientado a **Cloudflare R2** ($0 egress) o proveedores equivalentes, para alojar imágenes optimizadas (`logo` y `hero`) con nombres inmutables por hash y `Cache-Control: public, max-age=31536000, immutable`. |
+| **PWA (*Progressive Web App*)** | Aplicación web instalable en la pantalla de inicio o escritorio mediante Web App Manifest (`site.webmanifest`), íconos PNG y Service Worker, que se abre en ventana propia (`display: standalone`) sin barra de direcciones. |
+| **Modo `standalone`** | Modo de ejecución en el que el usuario abrió Kupo desde el acceso directo instalado en su dispositivo (`display-mode: standalone` o `navigator.standalone === true`). |
+| **`beforeinstallprompt`** | Evento estándar de navegadores Chromium (Android Chrome, Desktop Chrome/Edge/Brave) que permite disparar el diálogo nativo de instalación PWA al pulsar un botón de la interfaz. |
+| **Service Worker (`sw.js`)** | Script de ciclo de vida del navegador requerido para habilitar la instalabilidad PWA; en Kupo opera sin almacenar jamás respuestas de `/api/*` ni datos autenticados (`RNF14`). |
 
 ### 1.5 Referencias
 
@@ -88,8 +97,8 @@ El producto de software a desarrollar se denomina **Kupo**.
 Este documento se organiza en cuatro secciones principales conforme al estándar IEEE 830-1998:
 - **Sección 1 (Introducción):** Establece propósito, alcance, responsables, glosario y referencias.
 - **Sección 2 (Descripción General):** Presenta la perspectiva de Kupo, sus funciones principales, perfiles de usuario, restricciones y supuestos.
-- **Sección 3 (Requisitos Específicos):** Detalla las interfaces externas, los requerimientos funcionales (`RF01`–`RF20`) y los requerimientos no funcionales (`RNF01`–`RNF13`).
-- **Sección 4 (Apéndices):** Incluye la matriz de trazabilidad entre requisitos, el catálogo de errores clasificado por capa y los escenarios de aceptación verificables (Given/When/Then) para la evolución `v1.2`–`v2.1`.
+- **Sección 3 (Requisitos Específicos):** Detalla las interfaces externas, los requerimientos funcionales (`RF01`–`RF22`) y los requerimientos no funcionales (`RNF01`–`RNF14`).
+- **Sección 4 (Apéndices):** Incluye la matriz de trazabilidad entre requisitos, el catálogo de errores clasificado por capa y los escenarios de aceptación verificables (Given/When/Then) para la evolución `v1.2`–`v2.2`.
 
 ---
 
@@ -170,7 +179,7 @@ flowchart LR
 - El dispositivo utilizado por Recepción cuenta con cámara para escaneo de QR (con búsqueda por teléfono E.164 como mecanismo alterno).
 - Existe una instancia operativa de PostgreSQL accesible desde el backend Go.
 - Las credenciales externas (SMTP, certificados Apple Pass Type ID/WWDR/APNs, `WALLET_TOKEN_SECRET`, Google Wallet Issuer ID/Service Account, Object Storage `S3_*` e `INTERNAL_JOB_SECRET`) se suministran en producción mediante variables de entorno o Secret Manager. Si las credenciales de un proveedor externo no están configuradas, el sistema opera con **degradación limpia** sin fallar el arranque ni afectar el resto de funcionalidades.
-- Los requisitos descritos en esta versión `v2.1` constituyen la línea base aprobada para el diseño técnico (`02-adr-design`) y la implementación TDD (`03-tdd-implement`).
+- Los requisitos descritos en esta versión `v2.2` constituyen la línea base aprobada para el diseño técnico (`02-adr-design`) y la implementación TDD (`03-tdd-implement`).
 
 ---
 
@@ -179,6 +188,9 @@ flowchart LR
 ### 3.1 Requisitos de Interfaces Externas
 
 #### 3.1.1 Interfaces de Usuario
+- **Transversal a todos los roles (Enrutamiento de Sesión y Acceso Directo PWA, `v2.2`):**
+  - Todo usuario con sesión activa (o `refresh_token` vigente) que intente abrir `/`, `/login`, `/register/*`, `/forgot-password`, `/reset-password` sin `?token=` o una ruta inexistente (`*`) es redirigido automáticamente a su panel (`/app`, `/reception` o `/admin`) sin mostrar formularios de acceso.
+  - En el home de cada rol (`/app`, `/reception` y `/admin`) se muestra un botón claro para **agregar acceso directo / instalar Kupo** apuntando a `/login` en modo `standalone`, oculto automáticamente cuando la app ya se ejecuta instalada.
 - **Portal del Cliente (Mobile-first):**
   - Pantallas de registro, inicio de sesión y recuperación/restablecimiento de contraseña (`/forgot-password`, `/reset-password`). En `/reset-password` el token recibido por URL se limpia inmediatamente del historial del navegador (`history.replaceState`) y se sirve con `Referrer-Policy: no-referrer`.
   - Tarjeta digital con código QR personal visible a pantalla completa para facilitar el escaneo.
@@ -464,6 +476,30 @@ flowchart LR
 | **Resultados / Criterios de Aceptación** | (1) Si S3/R2 no está configurado, `POST` retorna `503 STORAGE_UNAVAILABLE`. (2) Antes de decodificar píxeles, valida cabecera (`image.DecodeConfig`) aceptando exclusivamente `image/jpeg` o `image/png` por *magic bytes* (`422` para SVG/GIF/otros) y dimensiones `width > 0 && height > 0 && width <= 4096 && height <= 4096 && int64(width)*int64(height) <= 16_000_000` (`422` si excede), bajo un semáforo de concurrencia de **máx. 2 procesamientos simultáneos** anti-OOM. (3) Re-codifica desde píxeles (eliminando 100% de EXIF/metadatos): `logo` se recorta centrado a 1:1 **sin upscaling** (escala hacia abajo bilineal solo si supera `660×660` px; PNG `BestCompression` si tiene transparencia alfa real, JPEG calidad 82 si es opaca); `hero` se recorta centrado a relación 3.07:1 (máx. `1032×336` px), componiendo transparencia alfa sobre fondo sólido (`brand_color` o blanco) antes de codificar a JPEG calidad 80. (4) Genera clave inmutable `businesses/<business_id>/<kind>-<sha256_12>.<ext>` y ejecuta en orden seguro: (a) sube vía S3 SigV4 (`Cache-Control: public, max-age=31536000, immutable`, `x-amz-content-sha256` completo) solo si `newKey != oldKey`, (b) persiste `newURL`/`newKey` en PostgreSQL, (c) borra best-effort `oldKey` únicamente si `oldKey != "" && oldKey != newKey && strings.HasPrefix(oldKey, "businesses/"+businessID+"/")`, (d) dispara sincronización `LoyaltyClass` (`RF18`). Responde `200 OK` con el perfil actualizado. (5) `DELETE /api/v1/admin/business/assets/{kind}` limpia los campos en PostgreSQL, borra best-effort el objeto anterior validando prefijo multi-tenant, dispara `RF18` y responde `200 OK`. |
 | **RNF Asociados** | `RNF04`, `RNF05`, `RNF11`, `RNF13` |
 
+#### RF21 — Redirección Automática de Sesión Activa y Continuidad de Sesión (`v2.2`)
+
+| Campo | Detalle |
+| :--- | :--- |
+| **ID del Requerimiento** | `RF21` |
+| **Nombre del Requerimiento** | Redirección Automática de Sesión Activa y Continuidad de Sesión |
+| **Prioridad** | Alta |
+| **Descripción** | El sistema deberá redirigir automáticamente hacia el panel interno correspondiente a su rol a toda persona que cuente con una sesión activa (o renovable mediante `refresh_token` vigente) e intente navegar a la raíz (`/`), `/login`, registro, recuperación de contraseña o rutas fuera de la aplicación, evitando confusión y re-autenticaciones innecesarias. |
+| **Entradas / Precondiciones** | Navegación en el cliente web (React Router) hacia `/`, `/login`, `/register/business`, `/register/customer`, `/forgot-password`, `/reset-password` o cualquier ruta comodín `*`. Estado de autenticación resuelto por `AuthContext` vía `GET /api/v1/auth/me`. |
+| **Resultados / Criterios de Aceptación** | (1) **Continuidad de sesión (`refresh_token`):** al consultar `GET /api/v1/auth/me` en el arranque de la app, si responde `401` (por expiración del `access_token` de 15 min), el cliente HTTP (`web/src/lib/api.ts`) deberá intentar automáticamente una única renovación mediante `POST /api/v1/auth/refresh` y reintentar `GET /api/v1/auth/me` antes de considerar al usuario sin sesión (excluyendo del auto-refresh los endpoints de login, refresh, logout, forgot-password y reset-password). (2) **Redirección automática por rol (`replace`):** si existe sesión activa, toda visita a `/`, `/login`, `/register/business`, `/register/customer`, `/forgot-password` o ruta inexistente (`*`) redirige inmediatamente con `replace` a `/admin` (`ADMIN`), `/reception` (`RECEPTION`) o `/app` (`CUSTOMER`). (3) **Caso borde `/reset-password`:** si la URL contiene un parámetro `token` no vacío (`?token=...`), permite abrir la pantalla de restablecimiento aun cuando exista otra sesión activa en el navegador (soporte a dispositivos compartidos); si no contiene `token` y hay sesión activa, redirige al home del rol. (4) **Sin parpadeo (*no flash*):** mientras `AuthContext` está en estado `loading` inicial, las rutas protegidas y de invitado muestran un indicador neutro de carga sin renderizar el formulario de login ni provocar saltos de layout. (5) **Cierre de sesión limpio:** al pulsar **Salir** (`logout`), se limpia el estado de sesión y las cookies y se navega a `/` (landing pública) sin rebotar de vuelta al panel. |
+| **RNF Asociados** | `RNF04`, `RNF05`, `RNF09`, `RNF14` |
+
+#### RF22 — Botón de Acceso Directo / Instalación PWA desde el Home de cada Rol (`v2.2`)
+
+| Campo | Detalle |
+| :--- | :--- |
+| **ID del Requerimiento** | `RF22` |
+| **Nombre del Requerimiento** | Botón de Acceso Directo / Instalación PWA desde el Home de cada Rol |
+| **Prioridad** | Alta |
+| **Descripción** | El sistema deberá ofrecer un botón visible en el home de cada rol autenticado (`Cliente` en `/app`, `Recepción` en `/reception` y `Administrador` en `/admin`) para crear un acceso directo / instalar Kupo en el dispositivo apuntando a `/login` en modo `standalone`, ofreciendo experiencia de aplicación instalada sin que el usuario tenga que recordar la URL. |
+| **Entradas / Precondiciones** | Usuario autenticado ubicado en el home de su rol (`/app`, `/reception` o `/admin`). Aplicación servida sobre HTTPS (o `localhost` en desarrollo) con manifiesto Web App (`site.webmanifest`), íconos PNG y Service Worker (`sw.js`) registrados. |
+| **Resultados / Criterios de Aceptación** | (1) **Manifiesto e íconos instalables:** `web/public/site.webmanifest` define `start_url: "/login"`, `scope: "/"`, `display: "standalone"`, `name`, `short_name: "Kupo"`, `theme_color`, `background_color` e íconos PNG válidos de `192×192` (`any`) y `512×512` (`any` y `maskable`), además de `<link rel="apple-touch-icon">` (`180×180` PNG) y meta tags `apple-mobile-web-app-capable` / `apple-mobile-web-app-title` en `web/index.html`. (2) **Presencia en los 3 roles:** el botón (≥ `48px` de altura táctil en móvil, etiqueta clara como *"Instalar app"* o *"Acceso directo"*) se muestra en la vista principal de **Cliente** (`/app` sección `home`), **Recepción** (`/reception`, cabecera principal) y **Administrador** (`/admin`, cabecera principal). (3) **Ocultamiento automático en modo instalado:** si la aplicación ya se está ejecutando en modo instalado (`window.matchMedia('(display-mode: standalone)').matches` o `navigator.standalone === true`), o tras completarse el evento `appinstalled`, el botón se oculta automáticamente. (4) **Instalación nativa en 1 toque (Chromium):** cuando el navegador haya emitido `beforeinstallprompt`, pulsar el botón invoca `prompt()` directamente, muestra estado de carga mientras espera `userChoice` y ofrece confirmación visual si fue instalada o estado limpio si el usuario canceló. (5) **Guía multiplataforma + respaldo universal (iOS Safari, Firefox, WebViews y navegadores sin `beforeinstallprompt`):** pulsar el botón abre un modal accesible (cerrable con `Esc`, botón cerrar y clic en backdrop) con instrucciones visuales breves adaptadas a la plataforma detectada (en iOS Safari: *Compartir → Agregar a pantalla de inicio*; en otros navegadores: menú del navegador → *Agregar a pantalla de inicio / Instalar*) y un botón funcional **"Copiar enlace de acceso"** que copia `<origin>/login` al portapapeles con confirmación visual (y fallback si el portapapeles no está disponible). (6) **Sinergia con `RF21`:** al abrir el acceso directo (`/login`), si el usuario conserva sesión vigente entra directamente a su panel; si cerró sesión o expiró, cae directo en el formulario de inicio de sesión. |
+| **RNF Asociados** | `RNF05`, `RNF09`, `RNF14` |
+
 ---
 
 ### 3.3 Requerimientos No Funcionales
@@ -492,6 +528,10 @@ flowchart LR
   - `S3_BUCKET` se valida con patrón DNS-safe (`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`). En `ENV=production`, `S3_ENDPOINT` y `S3_PUBLIC_BASE_URL` exigen `https://` sin credenciales/query/fragment/`*`, y `S3_ENDPOINT` rechaza hosts loopback/link-local/metadata (`localhost`, `127.0.0.0/8`, `::1`, `169.254.0.0/16`, `metadata.google.internal`).
   - El cliente S3 SigV4 (Go stdlib puro, 0 nuevas dependencias externas en `go.mod`) usa `TLS >= 1.2`, deshabilita redirecciones automáticas (`CheckRedirect` → `http.ErrUseLastResponse`) para evitar fuga de firmas `Authorization`, y firma el payload completo con `x-amz-content-sha256`.
   - Todo objeto público se sube con `Cache-Control: public, max-age=31536000, immutable` y elimina best-effort el objeto previo validando prefijo multi-tenant (`businesses/<business_id>/`). En frontend, `<img src>` de logos/heroes usa `referrerPolicy="no-referrer"`.
+- **`RNF14` — Seguridad, Privacidad y Aislamiento de PWA / Service Worker (`v2.2`):**
+  - El Service Worker (`web/public/sw.js`) **jamás** deberá almacenar en Cache Storage respuestas de `/api/*`, cookies, tokens, datos personales de clientes ni vistas autenticadas, previniendo fugas de información entre sesiones en dispositivos compartidos (tablets/PCs de recepción).
+  - El Service Worker operará como *pass-through* de red seguro para peticiones dinámicas y se actualizará de forma no intrusiva (`skipWaiting` / `clients.claim` únicamente sin romper sesiones activas), sirviéndose con `Cache-Control: no-cache` en `web/public/_headers` para garantizar actualizaciones inmediatas en Cloudflare Pages.
+  - Los componentes de instalación PWA (`RF22`) cumplirán accesibilidad **WCAG AA** (contraste ≥ 4.5:1, botones táctiles ≥ `48px`, `role="dialog"`, `aria-modal="true"`, cierre por `Escape`, foco visible) y contemplarán los 4 estados de UI (idle/listo, loading/instalando, error/fallback portapapeles y success/instalado).
 
 #### 3.3.4 Mantenibilidad
 - **`RNF08` — Arquitectura, calidad y pruebas:** El backend deberá respetar estrictamente las fronteras de **Clean Architecture** (`infrastructure → application → domain`), pasar `gofmt -s`, `golangci-lint run`, `govulncheck ./...` y `go test -race -cover ./...` en GitHub Actions, con cobertura objetivo **≥ 90%** en `internal/domain/**` y **≥ 85%** en `internal/application/**`. Toda dependencia externa añadida (p. ej. firma CMS/PKCS#7) deberá ser mínima, auditada y libre de CVEs, prefiriendo la librería estándar de Go siempre que sea viable. Los adaptadores de Apple Wallet (firma PKCS#7, ZIP `.pkpass`, PassKit Web Service, APNs) y Google Wallet (skinny JWT RS256, REST API) deberán verificarse integralmente en CI mediante certificados efímeros autogenerados en memoria y servidores `httptest`.
@@ -506,7 +546,7 @@ flowchart LR
 
 ### Apéndice A — Matriz de Trazabilidad (RF ↔ Roles ↔ RNF)
 
-> **Nota transversal:** `RNF08` (arquitectura, calidad y pruebas) y `RNF10` (portabilidad de despliegue) aplican transversalmente a todos los requerimientos `RF01`–`RF20`.
+> **Nota transversal:** `RNF08` (arquitectura, calidad y pruebas) y `RNF10` (portabilidad de despliegue) aplican transversalmente a todos los requerimientos `RF01`–`RF22`.
 
 | RF | Nombre | Versión | Roles Autorizados | RNF Asociados |
 | :--- | :--- | :--- | :--- | :--- |
@@ -530,6 +570,8 @@ flowchart LR
 | `RF18` | Actualización Push Automática de Pases ante Eventos | v2.0 / v2.1 | Sistema (disparado por `RF05`, `RF06`, `RF07`, `RF09`, `RF10`, `RF14`, `RF20`) | `RNF02`, `RNF06`, `RNF11`, `RNF12` |
 | `RF19` | Notificación Push Nativa de Cupones Próximos a Vencer | v2.0 | Planificador Externo (`X-Internal-Job-Secret`) | `RNF02`, `RNF05`, `RNF06`, `RNF07`, `RNF11`, `RNF12` |
 | `RF20` | Carga, Optimización y Eliminación de Imágenes de Marca (`logo`/`hero`) | v2.1 | Administrador | `RNF04`, `RNF05`, `RNF11`, `RNF13` |
+| `RF21` | Redirección Automática de Sesión Activa y Continuidad de Sesión | v2.2 | Administrador, Recepción, Cliente | `RNF04`, `RNF05`, `RNF09`, `RNF14` |
+| `RF22` | Botón de Acceso Directo / Instalación PWA desde el Home de cada Rol | v2.2 | Administrador, Recepción, Cliente | `RNF05`, `RNF09`, `RNF14` |
 
 ### Apéndice B — Catálogo de Errores por Capa
 
@@ -547,7 +589,7 @@ flowchart LR
 - **Negocios y Medios (`application/business`):** `ErrStorageUnavailable`, `ErrInvalidImage`, `ErrImageTooLarge`, `ErrImageDimensionsExceeded`.
 - **Billeteras Digitales (`application/wallet`):** `ErrWalletProviderUnavailable`, `ErrCustomerNotEnrolledInBusiness`, `ErrWalletPushQuotaExceeded`.
 
-### Apéndice C — Criterios de Aceptación Verificables (`v1.2`, `v2.0` y `v2.1`, Given / When / Then)
+### Apéndice C — Criterios de Aceptación Verificables (`v1.2`, `v2.0`, `v2.1` y `v2.2`, Given / When / Then)
 
 #### C1. Recuperación de contraseña (`RF13`)
 - **Escenario feliz:** *Given* un usuario activo registrado con correo `ana@cafe.com`, *When* solicita recuperación (`forgot-password`) y confirma el token recibido dentro de 30 minutos con nueva contraseña válida (`8..128` bytes), *Then* su contraseña se actualiza con Argon2id, el token queda consumido de un solo uso y todos sus `refresh_tokens` previos quedan revocados.
@@ -591,3 +633,16 @@ flowchart LR
 - **Seguridad de carga (SVG, imagen corrupta, tamaño > 2 MiB, decompression bomb):** *Given* un archivo SVG, texto renombrado a `.png`, payload > 2 MiB o imagen > 4096×4096 px, *When* intenta subir, *Then* rechaza con `422` o `413` sin escribir nada en el bucket.
 - **Eliminación y degradación limpia:** *Given* `DELETE /api/v1/admin/business/assets/logo`, *Then* limpia `logo_url`/`logo_object_key` en BD y borra el objeto del bucket (`200 OK`); *Given* almacenamiento S3/R2 no configurado, *When* intenta subir con `POST`, *Then* responde `503 STORAGE_UNAVAILABLE`.
 - **Personalización enriquecida en Google Wallet (`RF16`):** *Given* un negocio con `logo_url`, `hero_image_url`, coordenadas y 2 cupones activos para el cliente, *When* sincroniza `LoyaltyClass` y `LoyaltyObject`, *Then* `LoyaltyClass` incluye `programLogo` (del negocio) y `heroImage`, y `LoyaltyObject` incluye `secondaryLoyaltyPoints` (`2 disponibles`) y `linksModuleData` (portal Kupo HTTPS + Google Maps).
+
+#### C8. Redirección Automática de Sesión Activa y Continuidad de Refresco (`RF21`)
+- **Escenario feliz por rol:** *Given* un usuario autenticado con rol `CUSTOMER` (o `RECEPTION` / `ADMIN`), *When* navega manualmente a `/`, `/login`, `/register/customer`, `/register/business`, `/forgot-password` o una ruta inexistente `/cualquier-ruta`, *Then* es redirigido automáticamente (`replace`) a `/app` (o `/reception` / `/admin`) sin mostrar el formulario de login ni requerir re-autenticación.
+- **Continuidad tras expirar `access_token` (> 15 min) con `refresh_token` vigente:** *Given* un usuario cuyo `access_token` expiró pero conserva su cookie `refresh_token` válida (≤ 7 días), *When* abre `/login` o `/` (por ejemplo desde su acceso directo), *Then* `GET /api/v1/auth/me` recibe `401`, dispara automáticamente `POST /api/v1/auth/refresh`, reintenta `GET /api/v1/auth/me` (`200 OK`) y lo redirige directo a su panel sin pedir contraseña.
+- **Caso borde `/reset-password` con y sin token:** *Given* un usuario con sesión activa en el navegador, *When* abre `/reset-password?token=abc123`, *Then* puede visualizar y usar la pantalla de restablecimiento de contraseña; *When* abre `/reset-password` sin parámetro `token`, *Then* es redirigido a su panel (`/app`, `/reception` o `/admin`).
+- **Cierre de sesión (`Salir`) sin rebote:** *Given* un usuario autenticado dentro de su panel, *When* pulsa **Salir**, *Then* la sesión y cookies se limpian y navega a `/` (landing pública) permaneciendo ahí sin rebotar.
+- **Visitante sin sesión:** *Given* un navegador sin cookies de sesión válidas (o con `refresh_token` expirado), *When* visita `/` o `/login`, *Then* visualiza la landing pública o el formulario de inicio de sesión normalmente; si visita una ruta inexistente `/foo`, redirige a `/`.
+
+#### C9. Acceso Directo / Instalación PWA en el Home de cada Rol (`RF22`, `RNF14`)
+- **Escenario feliz Chromium (`beforeinstallprompt`):** *Given* un usuario autenticado en el home de su rol (`/app`, `/reception` o `/admin`) en navegador Chromium con evento `beforeinstallprompt` disponible y fuera de modo `standalone`, *When* pulsa el botón **Instalar app / Acceso directo**, *Then* se abre el diálogo nativo del navegador para instalar **Kupo** con `start_url: "/login"` e ícono PNG; al confirmar la instalación, se muestra feedback positivo y el botón se oculta.
+- **Escenario iOS Safari / navegadores sin prompt nativo:** *Given* un usuario autenticado en Safari iOS (o Firefox / navegador sin `beforeinstallprompt`), *When* pulsa el botón **Acceso directo**, *Then* se abre un modal accesible con pasos visuales claros adaptados a su plataforma (*Compartir → Agregar a pantalla de inicio* en iOS) y un botón **"Copiar enlace de acceso"** que copia `<origin>/login` con confirmación inmediata.
+- **Ocultamiento en modo `standalone`:** *Given* un usuario que ya abrió Kupo desde el ícono instalado en su pantalla de inicio (`display-mode: standalone` o `navigator.standalone === true`), *When* entra al home de su rol, *Then* el botón de instalación no se muestra.
+- **Seguridad del Service Worker (`RNF14`):** *Given* el Service Worker `sw.js` registrado y activo en un dispositivo compartido de mostrador, *When* un operador consulta `/api/v1/*` y luego cierra sesión, *Then* ninguna respuesta de `/api/v1/*` ni dato de usuario fue almacenado en Cache Storage.

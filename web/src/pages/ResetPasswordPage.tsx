@@ -1,14 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { resetPassword } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
 import { KupoLogo } from '../components/KupoLogo';
 import { PasswordInput } from '../components/PasswordInput';
 
-export function ResetPasswordPage() {
+interface ResetPasswordPageProps {
+  initialToken?: string;
+}
+
+export function ResetPasswordPage({ initialToken }: ResetPasswordPageProps) {
+  const { session, clearSessionSilently } = useAuth();
   const [params] = useSearchParams();
-  const [token] = useState(() => params.get('token') ?? '');
+  const [token] = useState(() => (initialToken !== undefined ? initialToken : (params.get('token') ?? '')));
 
   // ADR 0006: limpiar ?token= de la barra de direcciones e historial al montar.
   useEffect(() => {
@@ -43,6 +49,10 @@ export function ResetPasswordPage() {
     setSubmitting(true);
     try {
       await resetPassword(token, newPassword);
+      // Cierra automáticamente cualquier sesión previa en este navegador tras confirmar el cambio (equipos compartidos).
+      if (session) {
+        await clearSessionSilently();
+      }
       setDone(true);
     } catch (err) {
       setError(friendlyErrorMessage(err));
@@ -55,9 +65,13 @@ export function ResetPasswordPage() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <div className="flex justify-center">
-          <Link to="/" aria-label="Kupo — Inicio">
+          {session ? (
             <KupoLogo size="lg" />
-          </Link>
+          ) : (
+            <Link to="/" aria-label="Kupo — Inicio">
+              <KupoLogo size="lg" />
+            </Link>
+          )}
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">

@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADRs) — Kupo
 
-Índice de decisiones arquitectónicas derivadas del [ERS IEEE 830 v2.1](../specs/ERS-IEEE830-Kupo.md) y complementadas por los [Diseños de Arquitectura, Diagramas de Flujo y UML v2.0 / v2.1](../architecture/v2-wallet-design-and-uml.md).
+Índice de decisiones arquitectónicas derivadas del [ERS IEEE 830 v2.2](../specs/ERS-IEEE830-Kupo.md) y complementadas por los [Diseños de Arquitectura, Diagramas de Flujo y UML v2.0 / v2.1](../architecture/v2-wallet-design-and-uml.md) y el [Diseño v2.2 de Enrutamiento de Sesión y Acceso Directo PWA](../architecture/v2.2-session-pwa-design-and-uml.md).
 
 | ADR | Título | Estado |
 | :--- | :--- | :--- |
@@ -13,3 +13,4 @@
 | [0007](./0007-apple-google-wallet-pases-y-criptografia.md) | Integración Nativa de Apple Wallet (`.pkpass`, PassKit, APNs) y Google Wallet (API + *Skinny* JWT) | Aceptado |
 | [0008](./0008-wallet-persistencia-concurrencia-y-despacho-cloud-run.md) | Persistencia Wallet, Concurrencia de Cuotas, Despacho en Cloud Run y Job de Vencimientos | Aceptado |
 | [0009](./0009-personalizacion-wallet-y-storage-s3-r2.md) | Personalización Visual de Pases Wallet y Object Storage S3/R2 Optimizado (Go stdlib puro) | Aceptado |
+| [0010](./0010-redireccion-sesion-y-acceso-directo-pwa.md) | Redirección Automática de Sesión Activa y Acceso Directo PWA (`v2.2`) | Aceptado |
