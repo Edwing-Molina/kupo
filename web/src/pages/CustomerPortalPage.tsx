@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { Clock, Gift, Maximize2, QrCode, RefreshCw, Sparkles, Stamp, Ticket, Wallet, X } from 'lucide-react';
+import { Clock, ExternalLink, Gift, MapPin, Maximize2, QrCode, RefreshCw, Sparkles, Stamp, Ticket, Wallet, X } from 'lucide-react';
 import {
   apiRequest,
   downloadAppleWalletPass,
@@ -10,6 +10,7 @@ import {
 } from '../lib/api';
 import { friendlyErrorMessage } from '../lib/errors';
 import { formatCents, formatDateTimeLocal } from '../lib/money';
+import { isSafeGoogleMapsURL } from '../lib/location/mapsUrl';
 import { InstallShortcutButton } from '../components/InstallShortcutButton';
 
 type CustomerSection = 'home' | 'stamps' | 'history';
@@ -322,6 +323,13 @@ export function CustomerPortalPage() {
                       </span>
                     </div>
 
+                    {card.Address && (
+                      <p className="mt-2.5 flex items-start gap-1.5 text-xs text-slate-600">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <span className="leading-snug">{card.Address}</span>
+                      </p>
+                    )}
+
                     <div className="mt-4 flex flex-wrap gap-2">
                       {Array.from({ length: card.StampsGoal }).map((_, idx) => {
                         const filled = idx < card.ActiveStamps;
@@ -342,8 +350,20 @@ export function CustomerPortalPage() {
                       })}
                     </div>
 
-                    {(portal.apple_wallet_enabled || portal.google_wallet_enabled) && (
+                    {(isSafeGoogleMapsURL(card.MapsURL) || portal.apple_wallet_enabled || portal.google_wallet_enabled) && (
                       <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                        {isSafeGoogleMapsURL(card.MapsURL) && (
+                          <a
+                            href={card.MapsURL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+                          >
+                            <MapPin className="h-4 w-4 shrink-0" />
+                            <span>Cómo llegar</span>
+                            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                          </a>
+                        )}
                         {portal.apple_wallet_enabled && (
                           <button
                             type="button"
