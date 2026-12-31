@@ -8,7 +8,7 @@ function MapSkeleton() {
   return (
     <div
       role="status"
-      className="flex h-64 w-full items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-xs font-medium text-slate-500"
+      className="flex h-64 w-full items-center justify-center rounded-2xl border border-slate-200 bg-slate-100 text-xs font-medium text-slate-500 sm:h-72"
     >
       Cargando mapa interactivo...
     </div>

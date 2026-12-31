@@ -61,6 +61,7 @@ export function AdminPage() {
   const [revokeCode, setRevokeCode] = useState('');
 
   // RF14, RF20 & RF23: Business location, Google Maps URL, Wallet brand appearance & images
+  const [bizName, setBizName] = useState('');
   const [bizLat, setBizLat] = useState('');
   const [bizLng, setBizLng] = useState('');
   const [bizAddress, setBizAddress] = useState('');
@@ -88,6 +89,7 @@ export function AdminPage() {
   const loadBusinessProfile = useCallback(async () => {
     try {
       const p = await getBusinessProfile();
+      setBizName(p.name ?? '');
       setBizLat(p.latitude !== null ? String(p.latitude) : '');
       setBizLng(p.longitude !== null ? String(p.longitude) : '');
       setBizAddress(p.address ?? '');
@@ -781,6 +783,9 @@ export function AdminPage() {
             </div>
 
             <LocationPickerField
+              businessName={bizName}
+              brandColor={bizBrandColor}
+              logoURL={bizLogoURL}
               lat={bizLat}
               lng={bizLng}
               address={bizAddress}
@@ -791,18 +796,6 @@ export function AdminPage() {
               onChangeMapsURL={setBizMapsURL}
               onUseMyLocation={handleUseMyLocation}
             />
-
-            <div>
-              <label htmlFor="adm-biz-addr" className="mb-1 block text-sm font-medium text-slate-700">Dirección visible para clientes y reverso del pase (máx. 200 caracteres)</label>
-              <input
-                id="adm-biz-addr"
-                maxLength={200}
-                placeholder="Ej. Calle 60 #123, Centro, Mérida"
-                value={bizAddress}
-                onChange={(e) => setBizAddress(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
-            </div>
 
             <div>
               <label htmlFor="adm-biz-rel" className="mb-1 block text-sm font-medium text-slate-700">Mensaje de cercanía en pantalla de bloqueo (máx. 120 caracteres)</label>

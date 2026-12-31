@@ -114,7 +114,7 @@ export default function LeafletMapPicker({ value, onChange, disabled = false }: 
     <div
       ref={containerRef}
       aria-label="Mapa interactivo para seleccionar la ubicación del negocio"
-      className="z-0 h-64 w-full overflow-hidden rounded-xl border border-slate-300 bg-slate-100"
+      className="z-0 h-64 w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 sm:h-72"
     />
   );
 }
