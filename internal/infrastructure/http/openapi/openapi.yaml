@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Kupo API
-  version: 2.1.0
+  version: 2.3.0
   description: >-
     API REST multi-negocio para programas de lealtad por sellos/visitas y cupones de descuento o recompensa.
     La autenticación utiliza cookies `HttpOnly` (`kupo_access` y `kupo_refresh`).
@@ -490,7 +490,7 @@ paths:
       summary: Portal consolidado del Cliente (RF11)
       responses:
         "200":
-          description: QR personal, tarjetas de sellos (con LogoURL y BrandColor del negocio), cupones personales + públicos, historial y banderas apple_wallet_enabled / google_wallet_enabled
+          description: QR personal, tarjetas de sellos (con LogoURL, BrandColor, Address y MapsURL efectivo del negocio), cupones personales + públicos, historial y banderas apple_wallet_enabled / google_wallet_enabled
 
   /api/v1/auth/forgot-password:
     post:
@@ -537,14 +537,14 @@ paths:
     get:
       tags: [Admin]
       security: [{ cookieAuth: [] }]
-      summary: Consultar ubicación principal, marca y URLs de imágenes del negocio (RF14, RF20)
+      summary: Consultar ubicación principal, enlace Google Maps, marca y URLs de imágenes del negocio (RF14, RF20, RF23)
       responses:
         "200":
-          description: Perfil extendido del negocio incluyendo logo_url, hero_image_url y storage_enabled
+          description: Perfil extendido del negocio incluyendo maps_url, logo_url, hero_image_url y storage_enabled
     put:
       tags: [Admin]
       security: [{ cookieAuth: [] }]
-      summary: Actualizar ubicación principal (geofencing) y color de marca del pase (RF14)
+      summary: Actualizar ubicación principal (geofencing), enlace Maps y color de marca del pase (RF14, RF23)
       requestBody:
         required: true
         content:
@@ -556,12 +556,42 @@ paths:
                 longitude: { type: number, nullable: true, minimum: -180, maximum: 180 }
                 address: { type: string, maxLength: 200 }
                 relevant_text: { type: string, maxLength: 120 }
+                maps_url: { type: string, maxLength: 500, description: "URL oficial HTTPS de Google Maps (opcional)" }
                 brand_color: { type: string, nullable: true, pattern: "^#[0-9A-Fa-f]{6}$" }
       responses:
         "200":
           description: Ubicación y marca actualizadas
         "422":
-          description: Coordenadas, texto o color inválidos
+          description: Coordenadas, enlace Google Maps, texto o color inválidos
+
+  /api/v1/admin/business/location/resolve-maps-url:
+    post:
+      tags: [Admin]
+      security: [{ cookieAuth: [] }]
+      summary: Resolver enlace de Google Maps (largo o corto) con protección anti-SSRF (RF23, RNF15)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  maxLength: 2048
+                  example: "https://maps.app.goo.gl/abc123"
+      responses:
+        "200":
+          description: Coordenadas WGS 84, maps_url canónica y dirección sugerida
+        "422":
+          description: Enlace fuera de la allowlist de Google Maps o sin coordenadas extraíbles
+        "429":
+          description: Límite de resoluciones por minuto excedido
+        "502":
+          description: Error de red o timeout al contactar Google Maps
+        "503":
+          description: Servicio de resolución no habilitado
 
   /api/v1/admin/business/assets/{kind}:
     post:

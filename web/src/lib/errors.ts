@@ -26,6 +26,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   WALLET_PROVIDER_UNAVAILABLE: 'Esta billetera digital aún no está habilitada en el servidor.',
   WALLET_DEVICE_LIMIT_REACHED: 'Alcanzaste el límite máximo de dispositivos vinculados a esta tarjeta.',
   STORAGE_UNAVAILABLE: 'El almacenamiento de imágenes no está habilitado en el servidor todavía.',
+  INVALID_MAPS_URL: 'Solo se permiten enlaces oficiales de Google Maps con https:// (ej. maps.app.goo.gl o google.com/maps).',
+  MAPS_URL_UNRESOLVABLE: 'No pudimos extraer coordenadas de ese enlace. Copia el enlace de un lugar específico en Google Maps o ajusta el pin en el mapa.',
+  MAPS_RESOLVER_UNAVAILABLE: 'El servicio de extracción de enlaces de Google Maps no está habilitado todavía.',
+  MAPS_RESOLVER_UPSTREAM_ERROR: 'No pudimos contactar a Google Maps en este momento. Intenta de nuevo o ajusta el pin en el mapa.',
   PAYLOAD_TOO_LARGE: 'La imagen es demasiado pesada. El tamaño máximo permitido es de 2 MB.',
   INTERNAL_ERROR: 'Ocurrió un problema inesperado en el servidor. Intenta de nuevo en unos segundos.',
 };

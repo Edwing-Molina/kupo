@@ -193,6 +193,21 @@ func TestGoogleWalletClient_Upsert_AddMessage_AndSkinnyJWT(t *testing.T) {
 		t.Fatalf("maps link = %q, unexpected", gotMaps)
 	}
 
+	// Verify explicit business MapsURL takes precedence over coordinate fallback in linksModuleData (RF16 / RF23 / C10).
+	locWithURL, _ := business.NewLocationWithMapsURL(&lat, &lng, "Calle 60", "¡Cerca!", "https://maps.app.goo.gl/CafeKupo")
+	snapCustomMaps := snap
+	snapCustomMaps.Location = locWithURL
+	if err := client.SyncLoyaltyObject(context.Background(), classID, objectID, snapCustomMaps); err != nil {
+		t.Fatalf("SyncLoyaltyObject with custom maps_url: %v", err)
+	}
+	mu.Lock()
+	objCustom := objectPayloads[len(objectPayloads)-1]
+	mu.Unlock()
+	customURIs := objCustom["linksModuleData"].(map[string]any)["uris"].([]any)
+	if customURIs[1].(map[string]any)["uri"].(string) != "https://maps.app.goo.gl/CafeKupo" {
+		t.Fatalf("expected custom maps_url in linksModuleData, got %+v", customURIs)
+	}
+
 	// Verify SyncLoyaltyClass fallback when LogoURL & HeroImageURL are cleared.
 	snapNoAssets := snap
 	snapNoAssets.LogoURL = ""

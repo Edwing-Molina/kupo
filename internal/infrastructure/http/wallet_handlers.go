@@ -24,6 +24,7 @@ const (
 	maxPassKitLogEntries     = 20
 	maxPassKitLogEntrySize   = 512
 	maxInternalJobBodySize   = 4 * 1024            // 4 KiB (RF19 / SEC-05)
+	maxMapsResolveBodyBytes  = 4 * 1024            // 4 KiB (RF23 / ADR 0011 B1)
 	maxAssetFileBytes        = 2 << 20             // 2 MiB exactos por imagen (RF20 / ADR 0009)
 	maxAssetMultipartBodyLen = (2 << 20) + 64*1024 // 2 MiB + 64 KiB overhead multipart
 )
@@ -59,6 +60,7 @@ func (h *apiHandler) handleUpdateBusinessProfile(w http.ResponseWriter, r *http.
 		Longitude    *float64 `json:"longitude"`
 		Address      *string  `json:"address"`
 		RelevantText *string  `json:"relevant_text"`
+		MapsURL      *string  `json:"maps_url"`
 		BrandColor   *string  `json:"brand_color"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -66,12 +68,15 @@ func (h *apiHandler) handleUpdateBusinessProfile(w http.ResponseWriter, r *http.
 		return
 	}
 
-	var addr, relText, color string
+	var addr, relText, mapsURL, color string
 	if req.Address != nil {
 		addr = *req.Address
 	}
 	if req.RelevantText != nil {
 		relText = *req.RelevantText
+	}
+	if req.MapsURL != nil {
+		mapsURL = *req.MapsURL
 	}
 	if req.BrandColor != nil {
 		color = *req.BrandColor
@@ -83,6 +88,7 @@ func (h *apiHandler) handleUpdateBusinessProfile(w http.ResponseWriter, r *http.
 		Longitude:    req.Longitude,
 		Address:      addr,
 		RelevantText: relText,
+		MapsURL:      mapsURL,
 		BrandColor:   color,
 	})
 	if err != nil {
@@ -90,6 +96,49 @@ func (h *apiHandler) handleUpdateBusinessProfile(w http.ResponseWriter, r *http.
 		return
 	}
 	writeJSON(w, http.StatusOK, h.formatBusinessProfileResponse(b))
+}
+
+// handleResolveBusinessMapsURL resuelve enlaces de Google Maps con controles anti-SSRF (RF23 / RNF15).
+func (h *apiHandler) handleResolveBusinessMapsURL(w http.ResponseWriter, r *http.Request) {
+	if h.businessProfileSvc == nil {
+		writeError(w, h.logger, appbusiness.ErrMapsResolverUnavailable)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxMapsResolveBodyBytes)
+	var req struct {
+		URL string `json:"url"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, errorEnvelope{
+				Error: errorBody{Code: "PAYLOAD_TOO_LARGE", Message: "request body exceeds maximum allowed size"},
+			})
+			return
+		}
+		writeError(w, h.logger, errBadRequest)
+		return
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(w, h.logger, errBadRequest)
+		return
+	}
+
+	resolved, err := h.businessProfileSvc.ResolveMapsURL(r.Context(), req.URL)
+	if err != nil {
+		writeError(w, h.logger, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"latitude":          resolved.Coordinates.Latitude,
+		"longitude":         resolved.Coordinates.Longitude,
+		"maps_url":          resolved.MapsURL.String(),
+		"suggested_address": resolved.SuggestedAddress,
+	})
 }
 
 // handleUploadBusinessAsset recibe y optimiza logo/hero en memoria vía MultipartReader (cero /tmp, RF20).
@@ -187,6 +236,7 @@ func (h *apiHandler) formatBusinessProfileResponse(b *domainbusiness.Business) m
 		lat, lng *float64
 		addr     string
 		relText  string
+		mapsURL  string
 	)
 	if b.Location != nil {
 		if b.Location.Coordinates != nil {
@@ -197,6 +247,7 @@ func (h *apiHandler) formatBusinessProfileResponse(b *domainbusiness.Business) m
 		}
 		addr = b.Location.Address
 		relText = b.Location.RelevantText
+		mapsURL = b.Location.MapsURL.String()
 	}
 	var logoURL, heroURL *string
 	if b.LogoURL != "" {
@@ -217,6 +268,7 @@ func (h *apiHandler) formatBusinessProfileResponse(b *domainbusiness.Business) m
 		"longitude":       lng,
 		"address":         addr,
 		"relevant_text":   relText,
+		"maps_url":        mapsURL,
 		"brand_color":     b.BrandColor.String(),
 		"logo_url":        logoURL,
 		"hero_image_url":  heroURL,

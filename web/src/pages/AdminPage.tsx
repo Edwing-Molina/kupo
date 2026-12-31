@@ -15,6 +15,7 @@ import { formatCents, formatDateTimeLocal, parseMoneyToCents } from '../lib/mone
 import { CurrencySelect } from '../components/CurrencySelect';
 import { PasswordInput } from '../components/PasswordInput';
 import { InstallShortcutButton } from '../components/InstallShortcutButton';
+import { LocationPickerField } from '../components/LocationPickerField';
 
 type Tab = 'summary' | 'loyalty' | 'coupons' | 'staff' | 'wallet';
 
@@ -59,11 +60,13 @@ export function AdminPage() {
   const [couponsList, setCouponsList] = useState<AdminCouponItem[]>([]);
   const [revokeCode, setRevokeCode] = useState('');
 
-  // RF14 & RF20: Business location, Wallet brand appearance & images
+  // RF14, RF20 & RF23: Business location, Google Maps URL, Wallet brand appearance & images
+  const [bizName, setBizName] = useState('');
   const [bizLat, setBizLat] = useState('');
   const [bizLng, setBizLng] = useState('');
   const [bizAddress, setBizAddress] = useState('');
   const [bizRelevantText, setBizRelevantText] = useState('');
+  const [bizMapsURL, setBizMapsURL] = useState('');
   const [bizBrandColor, setBizBrandColor] = useState('#0F766E');
   const [bizLogoURL, setBizLogoURL] = useState<string | null>(null);
   const [bizHeroURL, setBizHeroURL] = useState<string | null>(null);
@@ -86,10 +89,12 @@ export function AdminPage() {
   const loadBusinessProfile = useCallback(async () => {
     try {
       const p = await getBusinessProfile();
+      setBizName(p.name ?? '');
       setBizLat(p.latitude !== null ? String(p.latitude) : '');
       setBizLng(p.longitude !== null ? String(p.longitude) : '');
       setBizAddress(p.address ?? '');
       setBizRelevantText(p.relevant_text ?? '');
+      setBizMapsURL(p.maps_url ?? '');
       setBizBrandColor(p.brand_color || '#0F766E');
       setBizLogoURL(p.logo_url ?? null);
       setBizHeroURL(p.hero_image_url ?? null);
@@ -163,8 +168,10 @@ export function AdminPage() {
         longitude: lng,
         address: bizAddress,
         relevant_text: bizRelevantText,
+        maps_url: bizMapsURL.trim(),
         brand_color: bizBrandColor.trim() ? bizBrandColor.trim() : null,
       });
+      setBizMapsURL(saved.maps_url ?? '');
       setBizBrandColor(saved.brand_color);
       setFeedback({ kind: 'ok', text: 'Ubicación y marca del pase Wallet actualizadas.' });
     } catch (err) {
@@ -771,71 +778,24 @@ export function AdminPage() {
             <div>
               <h2 className="text-lg font-bold text-slate-900">Ubicación Principal y Apariencia Wallet</h2>
               <p className="mt-1 text-xs text-slate-500">
-                Configura las coordenadas de tu local para activar notificaciones nativas cuando tus clientes pasen cerca y personaliza el color del pase.
+                Configura dónde está tu local para mostrar la dirección y el botón Cómo llegar en Mis Sellos y activar alertas de cercanía en Apple / Google Wallet.
               </p>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="adm-biz-lat" className="mb-1 block text-sm font-medium text-slate-700">Latitud (WGS 84)</label>
-                <input
-                  id="adm-biz-lat"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="Ej. 20.967370"
-                  value={bizLat}
-                  onChange={(e) => setBizLat(e.target.value)}
-                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label htmlFor="adm-biz-lng" className="mb-1 block text-sm font-medium text-slate-700">Longitud (WGS 84)</label>
-                <input
-                  id="adm-biz-lng"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="Ej. -89.592586"
-                  value={bizLng}
-                  onChange={(e) => setBizLng(e.target.value)}
-                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleUseMyLocation}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                <MapPin className="h-4 w-4 text-indigo-600" />
-                Usar ubicación actual del navegador
-              </button>
-              {(bizLat || bizLng) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBizLat('');
-                    setBizLng('');
-                  }}
-                  className="inline-flex min-h-[40px] items-center rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
-                >
-                  Quitar coordenadas (desactivar geofencing)
-                </button>
-              )}
-            </div>
-
-            <div>
-              <label htmlFor="adm-biz-addr" className="mb-1 block text-sm font-medium text-slate-700">Dirección visible en el reverso (máx. 200 caracteres)</label>
-              <input
-                id="adm-biz-addr"
-                maxLength={200}
-                placeholder="Ej. Calle 60 #123, Centro, Mérida"
-                value={bizAddress}
-                onChange={(e) => setBizAddress(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
-            </div>
+            <LocationPickerField
+              businessName={bizName}
+              brandColor={bizBrandColor}
+              logoURL={bizLogoURL}
+              lat={bizLat}
+              lng={bizLng}
+              address={bizAddress}
+              mapsURL={bizMapsURL}
+              onChangeLat={setBizLat}
+              onChangeLng={setBizLng}
+              onChangeAddress={setBizAddress}
+              onChangeMapsURL={setBizMapsURL}
+              onUseMyLocation={handleUseMyLocation}
+            />
 
             <div>
               <label htmlFor="adm-biz-rel" className="mb-1 block text-sm font-medium text-slate-700">Mensaje de cercanía en pantalla de bloqueo (máx. 120 caracteres)</label>

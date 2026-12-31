@@ -26,15 +26,21 @@ var (
 	ErrInvalidRelevantText = errors.New("invalid business relevant text")
 )
 
-// Location modela la ubicación física principal de un negocio para geofencing nativo en Wallet.
+// Location modela la ubicación física principal de un negocio para geofencing nativo en Wallet y dirección visible.
 type Location struct {
 	Coordinates  *vo.Coordinates
 	Address      string
 	RelevantText string
+	MapsURL      vo.MapsURL
 }
 
 // NewLocation valida pareja opcional de coordenadas WGS 84, dirección y texto de proximidad.
 func NewLocation(lat, lng *float64, rawAddress, rawRelevantText string) (*Location, error) {
+	return NewLocationWithMapsURL(lat, lng, rawAddress, rawRelevantText, "")
+}
+
+// NewLocationWithMapsURL valida ubicación completa incluyendo enlace oficial opcional de Google Maps (RF14/RF23).
+func NewLocationWithMapsURL(lat, lng *float64, rawAddress, rawRelevantText, rawMapsURL string) (*Location, error) {
 	if (lat == nil) != (lng == nil) {
 		return nil, vo.ErrInvalidCoordinates
 	}
@@ -58,7 +64,12 @@ func NewLocation(lat, lng *float64, rawAddress, rawRelevantText string) (*Locati
 		return nil, ErrInvalidRelevantText
 	}
 
-	if coords == nil && address == "" && relevantText == "" {
+	mapsURL, err := vo.NewMapsURL(rawMapsURL)
+	if err != nil {
+		return nil, err
+	}
+
+	if coords == nil && address == "" && relevantText == "" && mapsURL == "" {
 		return nil, nil
 	}
 
@@ -66,7 +77,23 @@ func NewLocation(lat, lng *float64, rawAddress, rawRelevantText string) (*Locati
 		Coordinates:  coords,
 		Address:      address,
 		RelevantText: relevantText,
+		MapsURL:      mapsURL,
 	}, nil
+}
+
+// EffectiveMapsURL devuelve el enlace oficial de Google Maps si está configurado,
+// o genera uno estándar por coordenadas WGS 84; devuelve "" si no hay ninguno.
+func (l *Location) EffectiveMapsURL() string {
+	if l == nil {
+		return ""
+	}
+	if l.MapsURL != "" {
+		return l.MapsURL.String()
+	}
+	if l.Coordinates != nil {
+		return fmt.Sprintf("https://www.google.com/maps/search/?api=1&query=%.6f,%.6f", l.Coordinates.Latitude, l.Coordinates.Longitude)
+	}
+	return ""
 }
 
 // EffectiveRelevantText devuelve el texto de proximidad configurado o el default institucional truncado a 120 runes.

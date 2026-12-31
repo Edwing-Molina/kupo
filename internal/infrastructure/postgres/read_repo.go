@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"cupones-app/internal/application/readmodels"
+	"cupones-app/internal/domain/business"
 	"cupones-app/internal/domain/customer"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -41,13 +42,15 @@ func (r *ReadRepo) GetCustomerPortal(ctx context.Context, customerID string, now
 		SELECT b.id, b.name,
 		       COALESCE(COUNT(s.id) FILTER (WHERE s.consumed_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > $2)), 0)::int AS active_stamps,
 		       lp.stamps_goal, lp.reward_type, COALESCE(lp.reward_title, ''),
-		       COALESCE(b.logo_url, ''), COALESCE(b.brand_color, '#0F766E')
+		       COALESCE(b.logo_url, ''), COALESCE(b.brand_color, '#0F766E'),
+		       b.latitude, b.longitude, COALESCE(b.address, ''), COALESCE(b.maps_url, '')
 		FROM business_customers bc
 		JOIN businesses b ON b.id = bc.business_id
 		JOIN loyalty_programs lp ON lp.business_id = b.id
 		LEFT JOIN stamps s ON s.business_id = b.id AND s.customer_id = bc.customer_id
 		WHERE bc.customer_id = $1
-		GROUP BY b.id, b.name, lp.stamps_goal, lp.reward_type, lp.reward_title, b.logo_url, b.brand_color
+		GROUP BY b.id, b.name, lp.stamps_goal, lp.reward_type, lp.reward_title,
+		         b.logo_url, b.brand_color, b.latitude, b.longitude, b.address, b.maps_url
 		ORDER BY b.name ASC`
 	cardRows, err := r.pool.Query(ctx, cardsQ, customerID, nowUTC.UTC())
 	if err != nil {
@@ -55,9 +58,20 @@ func (r *ReadRepo) GetCustomerPortal(ctx context.Context, customerID string, now
 	}
 	defer cardRows.Close()
 	for cardRows.Next() {
-		var card readmodels.StampCardView
-		if err := cardRows.Scan(&card.BusinessID, &card.BusinessName, &card.ActiveStamps, &card.StampsGoal, &card.RewardType, &card.RewardTitle, &card.LogoURL, &card.BrandColor); err != nil {
+		var (
+			card     readmodels.StampCardView
+			lat, lng *float64
+			rawMaps  string
+		)
+		if err := cardRows.Scan(
+			&card.BusinessID, &card.BusinessName, &card.ActiveStamps, &card.StampsGoal,
+			&card.RewardType, &card.RewardTitle, &card.LogoURL, &card.BrandColor,
+			&lat, &lng, &card.Address, &rawMaps,
+		); err != nil {
 			return readmodels.CustomerPortal{}, err
+		}
+		if loc, locErr := business.NewLocationWithMapsURL(lat, lng, card.Address, "", rawMaps); locErr == nil && loc != nil {
+			card.MapsURL = loc.EffectiveMapsURL()
 		}
 		portal.StampCards = append(portal.StampCards, card)
 	}

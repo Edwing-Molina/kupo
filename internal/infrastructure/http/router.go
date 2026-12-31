@@ -130,6 +130,7 @@ func NewRouter(d RouterDeps) http.Handler {
 	logRL := NewRateLimiterWithProxy(10, rateWindow, d.Clock, d.TrustProxy, d.TrustedProxyHops)
 	jobRL := NewRateLimiterWithProxy(10, rateWindow, d.Clock, d.TrustProxy, d.TrustedProxyHops)
 	assetRL := NewRateLimiterWithProxy(10, rateWindow, d.Clock, d.TrustProxy, d.TrustedProxyHops)
+	mapsRL := NewRateLimiterWithProxy(15, rateWindow, d.Clock, d.TrustProxy, d.TrustedProxyHops)
 
 	authMW := requireAuth(d.TokenVerifier, d.Clock, d.Logger)
 	activeStaffMW := requireActiveStaff(d.StaffStatus, d.Logger)
@@ -148,9 +149,10 @@ func NewRouter(d RouterDeps) http.Handler {
 	mux.Handle("POST /api/v1/auth/logout", authRL.Middleware(http.HandlerFunc(h.handleLogout)))
 	mux.Handle("GET /api/v1/auth/me", authMW(http.HandlerFunc(h.handleMe)))
 
-	// Panel Administrador (RF03, RF05, RF07, RF10, RF12, RF14, RF20)
+	// Panel Administrador (RF03, RF05, RF07, RF10, RF12, RF14, RF20, RF23)
 	mux.Handle("GET /api/v1/admin/business/profile", adminOnly(http.HandlerFunc(h.handleGetBusinessProfile)))
 	mux.Handle("PUT /api/v1/admin/business/profile", opRL.Middleware(adminOnly(http.HandlerFunc(h.handleUpdateBusinessProfile))))
+	mux.Handle("POST /api/v1/admin/business/location/resolve-maps-url", mapsRL.Middleware(adminOnly(http.HandlerFunc(h.handleResolveBusinessMapsURL))))
 	mux.Handle("POST /api/v1/admin/business/assets/{kind}", assetRL.Middleware(adminOnly(http.HandlerFunc(h.handleUploadBusinessAsset))))
 	mux.Handle("DELETE /api/v1/admin/business/assets/{kind}", assetRL.Middleware(adminOnly(http.HandlerFunc(h.handleDeleteBusinessAsset))))
 	mux.Handle("POST /api/v1/admin/staff", authRL.Middleware(adminOnly(http.HandlerFunc(h.handleCreateReception))))

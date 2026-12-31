@@ -26,7 +26,25 @@ var (
 	ErrImageTooLarge = errors.New("image file exceeds maximum allowed size of 2 MiB")
 	// ErrImageDimensionsExceeded indica dimensiones superiores al límite anti-decompression bomb (4096x4096 / 16MP).
 	ErrImageDimensionsExceeded = errors.New("image dimensions exceed maximum allowed limits")
+	// ErrMapsURLUnresolvable indica que un enlace válido de Google Maps no contiene coordenadas extraíbles.
+	ErrMapsURLUnresolvable = errors.New("could not extract coordinates from google maps url")
+	// ErrMapsResolverUnavailable indica que el servicio de resolución de enlaces de Google Maps no está habilitado.
+	ErrMapsResolverUnavailable = errors.New("google maps url resolver is not configured")
+	// ErrMapsResolverUpstream indica un fallo de red o timeout al consultar redirecciones de Google Maps.
+	ErrMapsResolverUpstream = errors.New("failed to reach google maps while resolving url")
 )
+
+// ResolvedMapsLocation representa el resultado validado de resolver un enlace de Google Maps (RF23).
+type ResolvedMapsLocation struct {
+	Coordinates      vo.Coordinates
+	MapsURL          vo.MapsURL
+	SuggestedAddress string
+}
+
+// MapsURLResolver extrae coordenadas y URL canónica desde enlaces oficiales de Google Maps (puerto en consumidor).
+type MapsURLResolver interface {
+	Resolve(ctx context.Context, raw vo.ResolvableMapsURL) (ResolvedMapsLocation, error)
+}
 
 // ProcessedImage encapsula la imagen optimizada lista para subir al Object Storage.
 type ProcessedImage struct {
@@ -58,13 +76,14 @@ type WalletNotifier interface {
 	NotifyBusinessPassesChanged(businessID string, updateClassOnly bool)
 }
 
-// ProfileService orquesta la consulta y actualización de ubicación, marca e imágenes del negocio (RF14, RF20).
+// ProfileService orquesta la consulta y actualización de ubicación, marca e imágenes del negocio (RF14, RF20, RF23).
 type ProfileService struct {
-	repo      Repository
-	notifier  WalletNotifier
-	storage   AssetStorage
-	processor ImageProcessor
-	logger    *slog.Logger
+	repo         Repository
+	notifier     WalletNotifier
+	storage      AssetStorage
+	processor    ImageProcessor
+	mapsResolver MapsURLResolver
+	logger       *slog.Logger
 }
 
 // NewProfileService construye el servicio de perfil de negocio.
@@ -82,18 +101,24 @@ func (s *ProfileService) SetAssetDependencies(storage AssetStorage, processor Im
 	s.logger = logger
 }
 
+// SetMapsURLResolver inyecta opcionalmente el adaptador anti-SSRF para resolver enlaces de Google Maps (RF23).
+func (s *ProfileService) SetMapsURLResolver(resolver MapsURLResolver) {
+	s.mapsResolver = resolver
+}
+
 // StorageEnabled indica si la subida de imágenes S3/R2 está habilitada en este entorno.
 func (s *ProfileService) StorageEnabled() bool {
 	return s.storage != nil && s.processor != nil
 }
 
-// UpdateProfileInput agrupa los campos configurables del perfil del negocio (RF14).
+// UpdateProfileInput agrupa los campos configurables del perfil del negocio (RF14/RF23).
 type UpdateProfileInput struct {
 	BusinessID   string
 	Latitude     *float64
 	Longitude    *float64
 	Address      string
 	RelevantText string
+	MapsURL      string
 	BrandColor   string
 }
 
@@ -111,7 +136,7 @@ func (s *ProfileService) GetProfile(ctx context.Context, businessID string) (*do
 
 // UpdateProfile valida ubicación/color, actualiza el negocio y dispara sincronización silenciosa de Wallet.
 func (s *ProfileService) UpdateProfile(ctx context.Context, in UpdateProfileInput) (*domainbusiness.Business, error) {
-	loc, err := domainbusiness.NewLocation(in.Latitude, in.Longitude, in.Address, in.RelevantText)
+	loc, err := domainbusiness.NewLocationWithMapsURL(in.Latitude, in.Longitude, in.Address, in.RelevantText, in.MapsURL)
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +149,18 @@ func (s *ProfileService) UpdateProfile(ctx context.Context, in UpdateProfileInpu
 	if err != nil {
 		return nil, err
 	}
+
+	var oldAddr, oldEffectiveMapsURL string
+	if b.Location != nil {
+		oldAddr = b.Location.Address
+		oldEffectiveMapsURL = b.Location.EffectiveMapsURL()
+	}
+	var newAddr, newEffectiveMapsURL string
+	if loc != nil {
+		newAddr = loc.Address
+		newEffectiveMapsURL = loc.EffectiveMapsURL()
+	}
+
 	b.UpdateProfile(loc, color)
 
 	if err := s.repo.UpdateProfile(ctx, b); err != nil {
@@ -131,9 +168,35 @@ func (s *ProfileService) UpdateProfile(ctx context.Context, in UpdateProfileInpu
 	}
 
 	if s.notifier != nil {
-		s.notifier.NotifyBusinessPassesChanged(b.ID, true)
+		// Si cambió dirección o EffectiveMapsURL (campos en LoyaltyObject), sincroniza objetos silenciosamente (ADR 0011 B4).
+		objectFieldsChanged := oldAddr != newAddr || oldEffectiveMapsURL != newEffectiveMapsURL
+		s.notifier.NotifyBusinessPassesChanged(b.ID, !objectFieldsChanged)
 	}
 	return b, nil
+}
+
+// ResolveMapsURL valida y extrae coordenadas WGS 84 y enlace canónico desde una URL de Google Maps (RF23).
+func (s *ProfileService) ResolveMapsURL(ctx context.Context, rawURL string) (ResolvedMapsLocation, error) {
+	resolvable, err := vo.NewResolvableMapsURL(rawURL)
+	if err != nil {
+		return ResolvedMapsLocation{}, err
+	}
+	if s.mapsResolver == nil {
+		return ResolvedMapsLocation{}, ErrMapsResolverUnavailable
+	}
+	resolved, err := s.mapsResolver.Resolve(ctx, resolvable)
+	if err != nil {
+		return ResolvedMapsLocation{}, err
+	}
+	if _, err := vo.NewCoordinates(resolved.Coordinates.Latitude, resolved.Coordinates.Longitude); err != nil {
+		return ResolvedMapsLocation{}, ErrMapsURLUnresolvable
+	}
+	if resolved.MapsURL != "" {
+		if _, err := vo.NewMapsURL(resolved.MapsURL.String()); err != nil {
+			return ResolvedMapsLocation{}, err
+		}
+	}
+	return resolved, nil
 }
 
 // UploadAsset valida, optimiza y sube logo o hero en S3/R2 con clave inmutable SHA-256 y limpieza segura (RF20).

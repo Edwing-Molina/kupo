@@ -31,24 +31,24 @@ func (r *BusinessRepo) Create(ctx context.Context, b *business.Business) error {
 	return err
 }
 
-// GetByID obtiene un negocio por su UUID incluyendo ubicación principal, marca y activos visuales (RF14, RF20).
+// GetByID obtiene un negocio por su UUID incluyendo ubicación principal, marca y activos visuales (RF14, RF20, RF23).
 func (r *BusinessRepo) GetByID(ctx context.Context, businessID string) (*business.Business, error) {
 	const q = `
 		SELECT id, name, currency, timezone, latitude, longitude,
-		       COALESCE(address, ''), COALESCE(relevant_text, ''), COALESCE(brand_color, ''),
+		       COALESCE(address, ''), COALESCE(relevant_text, ''), COALESCE(maps_url, ''), COALESCE(brand_color, ''),
 		       COALESCE(logo_url, ''), COALESCE(logo_object_key, ''),
 		       COALESCE(hero_image_url, ''), COALESCE(hero_object_key, ''),
 		       created_at
 		FROM businesses
 		WHERE id = $1`
 	var (
-		b                     business.Business
-		currency              string
-		lat, lng              *float64
-		addr, relText, bColor string
+		b                              business.Business
+		currency                       string
+		lat, lng                       *float64
+		addr, relText, mapsURL, bColor string
 	)
 	err := querier(ctx, r.pool).QueryRow(ctx, q, businessID).Scan(
-		&b.ID, &b.Name, &currency, &b.Timezone, &lat, &lng, &addr, &relText, &bColor,
+		&b.ID, &b.Name, &currency, &b.Timezone, &lat, &lng, &addr, &relText, &mapsURL, &bColor,
 		&b.LogoURL, &b.LogoObjectKey, &b.HeroImageURL, &b.HeroObjectKey,
 		&b.CreatedAt,
 	)
@@ -59,7 +59,7 @@ func (r *BusinessRepo) GetByID(ctx context.Context, businessID string) (*busines
 		return nil, err
 	}
 	b.Currency = vo.Currency(strings.TrimSpace(currency))
-	loc, locErr := business.NewLocation(lat, lng, addr, relText)
+	loc, locErr := business.NewLocationWithMapsURL(lat, lng, addr, relText, mapsURL)
 	if locErr == nil {
 		b.Location = loc
 	}
@@ -106,7 +106,7 @@ func (r *BusinessRepo) UpdateAssets(ctx context.Context, b *business.Business) e
 	return nil
 }
 
-// UpdateProfile actualiza ubicación principal (geofencing) y color de marca del negocio (RF14).
+// UpdateProfile actualiza ubicación principal (geofencing), enlace Maps y color de marca del negocio (RF14/RF23).
 func (r *BusinessRepo) UpdateProfile(ctx context.Context, b *business.Business) error {
 	const q = `
 		UPDATE businesses
@@ -114,13 +114,15 @@ func (r *BusinessRepo) UpdateProfile(ctx context.Context, b *business.Business) 
 		    longitude = $3,
 		    address = $4,
 		    relevant_text = $5,
-		    brand_color = $6
+		    maps_url = $6,
+		    brand_color = $7
 		WHERE id = $1`
 
 	var (
 		lat, lng *float64
 		addr     *string
 		relText  *string
+		mapsURL  *string
 		color    *string
 	)
 	if b.Location != nil {
@@ -138,13 +140,17 @@ func (r *BusinessRepo) UpdateProfile(ctx context.Context, b *business.Business) 
 			v := b.Location.RelevantText
 			relText = &v
 		}
+		if b.Location.MapsURL != "" {
+			v := b.Location.MapsURL.String()
+			mapsURL = &v
+		}
 	}
 	if b.BrandColor != "" {
 		c := b.BrandColor.String()
 		color = &c
 	}
 
-	tag, err := querier(ctx, r.pool).Exec(ctx, q, b.ID, lat, lng, addr, relText, color)
+	tag, err := querier(ctx, r.pool).Exec(ctx, q, b.ID, lat, lng, addr, relText, mapsURL, color)
 	if err != nil {
 		return err
 	}

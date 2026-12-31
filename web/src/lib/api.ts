@@ -166,6 +166,8 @@ export interface StampCardView {
   BusinessName: string;
   LogoURL?: string | null;
   BrandColor?: string;
+  Address?: string;
+  MapsURL?: string;
   ActiveStamps: number;
   StampsGoal: number;
   RewardType: string;
@@ -219,6 +221,7 @@ export interface BusinessProfileResponse {
   longitude: number | null;
   address: string;
   relevant_text: string;
+  maps_url: string;
   brand_color: string;
   logo_url: string | null;
   hero_image_url: string | null;
@@ -230,7 +233,15 @@ export interface UpdateBusinessProfilePayload {
   longitude: number | null;
   address: string;
   relevant_text: string;
+  maps_url?: string;
   brand_color: string | null;
+}
+
+export interface ResolvedMapsURLResponse {
+  latitude: number;
+  longitude: number;
+  maps_url: string;
+  suggested_address: string;
 }
 
 export interface BusinessSummaryResponse {
@@ -283,6 +294,13 @@ export function updateBusinessProfile(payload: UpdateBusinessProfilePayload): Pr
   return apiRequest<BusinessProfileResponse>('/api/v1/admin/business/profile', {
     method: 'PUT',
     body: payload,
+  });
+}
+
+export function resolveBusinessMapsURL(url: string): Promise<ResolvedMapsURLResponse> {
+  return apiRequest<ResolvedMapsURLResponse>('/api/v1/admin/business/location/resolve-maps-url', {
+    method: 'POST',
+    body: { url },
   });
 }
 
