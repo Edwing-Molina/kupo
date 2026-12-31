@@ -24,7 +24,7 @@ Ejemplos:
 
 ## 2. Estrategia de Ramas
 
-- `main`: siempre desplegable; protegida por checks obligatorios de GitHub Actions.
+- `main`: rama de integración continua; protegida por checks obligatorios de GitHub Actions. **No despliega a producción automáticamente**; los despliegues de producción se disparan únicamente al generar un tag SemVer (`vX.Y.Z`) mediante [release-please.yml](../../.github/workflows/release-please.yml) y [deploy.yml](../../.github/workflows/deploy.yml).
 - Ramas de trabajo:
   - `feat/<slug-corto>` — nueva funcionalidad
   - `fix/<slug-corto>` — corrección de bug

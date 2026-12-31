@@ -35,6 +35,10 @@ jobs:
     if: needs.release-please.outputs.release_created == 'true'
     uses: ./.github/workflows/deploy.yml
     with:
+      deploy: true
+      run_migrations: true
+      deploy_frontend: true
       version: ${{ needs.release-please.outputs.tag_name }}
     secrets:
       DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
+      CLOUDFLARE_DEPLOY_HOOK_URL: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK_URL }}

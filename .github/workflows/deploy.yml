@@ -5,6 +5,21 @@ on:
     types: [published]
   workflow_call:
     inputs:
+      deploy:
+        description: "Bandera: ejecutar despliegue (false = solo dry-run/validación)"
+        type: boolean
+        required: false
+        default: true
+      run_migrations:
+        description: "Bandera: ejecutar migraciones de BD en Neon"
+        type: boolean
+        required: false
+        default: true
+      deploy_frontend:
+        description: "Bandera: disparar despliegue de Frontend en Cloudflare Pages (vía Deploy Hook)"
+        type: boolean
+        required: false
+        default: true
       version:
         description: "Versión SemVer liberada por Release Please"
         type: string
@@ -12,6 +27,8 @@ on:
         default: ""
     secrets:
       DIRECT_DATABASE_URL:
+        required: false
+      CLOUDFLARE_DEPLOY_HOOK_URL:
         required: false
   workflow_dispatch:
     inputs:
@@ -22,6 +39,11 @@ on:
         default: true
       run_migrations:
         description: "Bandera: ejecutar migraciones de BD en Neon"
+        type: boolean
+        required: true
+        default: true
+      deploy_frontend:
+        description: "Bandera: disparar despliegue de Frontend en Cloudflare Pages (vía Deploy Hook)"
         type: boolean
         required: true
         default: true
@@ -48,6 +70,7 @@ jobs:
     outputs:
       should_deploy: ${{ steps.flags.outputs.should_deploy }}
       should_migrate: ${{ steps.flags.outputs.should_migrate }}
+      should_deploy_frontend: ${{ steps.flags.outputs.should_deploy_frontend }}
       app_version: ${{ steps.flags.outputs.app_version }}
       build_date: ${{ steps.flags.outputs.build_date }}
     steps:
@@ -59,22 +82,27 @@ jobs:
           if [ "$global_enabled" = "false" ]; then
             echo "should_deploy=false" >> "$GITHUB_OUTPUT"
             echo "should_migrate=false" >> "$GITHUB_OUTPUT"
+            echo "should_deploy_frontend=false" >> "$GITHUB_OUTPUT"
             echo "Global DEPLOY_ENABLED=false; skipping deploy."
             exit 0
           fi
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "release" ]; then
+            should_deploy="true"
+            should_migrate="true"
+            should_deploy_frontend="true"
+            app_version="${{ github.event.release.tag_name }}"
+          else
+            # Aplica tanto a workflow_dispatch directo como a workflow_call invocado desde release-please.yml
+            # (en workflow_call, github.event_name conserva el evento del caller, ej. workflow_dispatch).
             should_deploy="${{ inputs.deploy }}"
             should_migrate="${{ inputs.run_migrations }}"
+            should_deploy_frontend="${{ inputs.deploy_frontend }}"
             app_version="${{ inputs.version }}"
-          elif [ "${{ github.event_name }}" = "workflow_call" ]; then
-            should_deploy="true"
-            should_migrate="true"
-            app_version="${{ inputs.version }}"
-          else
-            should_deploy="true"
-            should_migrate="true"
-            app_version="${{ github.event.release.tag_name }}"
+
+            if [ -z "$should_deploy" ]; then should_deploy="true"; fi
+            if [ -z "$should_migrate" ]; then should_migrate="true"; fi
+            if [ -z "$should_deploy_frontend" ]; then should_deploy_frontend="true"; fi
           fi
 
           if [ -z "$app_version" ]; then
@@ -85,9 +113,10 @@ jobs:
 
           echo "should_deploy=$should_deploy" >> "$GITHUB_OUTPUT"
           echo "should_migrate=$should_migrate" >> "$GITHUB_OUTPUT"
+          echo "should_deploy_frontend=$should_deploy_frontend" >> "$GITHUB_OUTPUT"
           echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
           echo "build_date=$build_date" >> "$GITHUB_OUTPUT"
-          echo "Resolved version=$app_version deploy=$should_deploy migrate=$should_migrate"
+          echo "Resolved version=$app_version deploy=$should_deploy migrate=$should_migrate frontend=$should_deploy_frontend"
 
   migrate:
     name: Run Neon Migrations (goose)
@@ -121,7 +150,7 @@ jobs:
   build-release:
     name: Build Versioned Docker Image
     needs: [gate, migrate]
-    if: always() && needs.gate.outputs.should_deploy == 'true' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
+    if: always() && needs.gate.result == 'success' && needs.gate.outputs.should_deploy == 'true' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -143,3 +172,34 @@ jobs:
             BUILD_DATE=${{ needs.gate.outputs.build_date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy-frontend:
+    name: Trigger Cloudflare Pages Deploy
+    needs: [gate, migrate, build-release]
+    if: >-
+      always() &&
+      needs.gate.result == 'success' &&
+      needs.gate.outputs.should_deploy == 'true' &&
+      needs.gate.outputs.should_deploy_frontend == 'true' &&
+      (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') &&
+      needs.build-release.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Cloudflare Pages Deploy Hook
+        env:
+          CLOUDFLARE_DEPLOY_HOOK_URL: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK_URL }}
+          APP_VERSION: ${{ needs.gate.outputs.app_version }}
+        run: |
+          if [ -z "$CLOUDFLARE_DEPLOY_HOOK_URL" ]; then
+            echo "::warning::CLOUDFLARE_DEPLOY_HOOK_URL secret is not set; skipping Cloudflare Pages deploy hook."
+            exit 0
+          fi
+
+          echo "Triggering Cloudflare Pages production deploy for ${APP_VERSION}..."
+          response="$(curl -fsS --request POST "$CLOUDFLARE_DEPLOY_HOOK_URL")"
+          if echo "$response" | grep -q '"success":true'; then
+            echo "Cloudflare Pages deploy hook triggered successfully."
+          else
+            echo "Error: Cloudflare Pages deploy hook did not return success=true."
+            exit 1
+          fi
